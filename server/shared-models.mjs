@@ -126,7 +126,9 @@ export class SharedModels {
       const model = { id: body.id, label: body.label.trim(), provider: body.provider, baseUrl, model: body.model.trim(), apiKey, enabled: body.enabled,
         dailyTokens: int(body.dailyTokens, 0, 1e9, '模型每日 Token 上限'), maxOutputTokens: int(body.maxOutputTokens, 64, 16384, '单次输出 Token 上限'),
         // AI 钱包兑换价：每百万 Token 多少分钱。0 = 不能用钱包余额兑换（只能用分配的额度）
-        priceCentsPerM: int(body.priceCentsPerM ?? old?.priceCentsPerM ?? 0, 0, 1e7, '钱包兑换价'), updatedAt: Date.now() };
+        priceCentsPerM: int(body.priceCentsPerM ?? old?.priceCentsPerM ?? 0, 0, 1e7, '钱包兑换价'),
+        // 调度档位：daily 日常的活 / key 关键的活（动钱、对外发布、出错重做）；空 = 让系统按名字猜
+        tier: ['daily', 'key'].includes(body.tier) ? body.tier : (body.tier === undefined ? old?.tier || '' : ''), updatedAt: Date.now() };
       s.models[body.id] = model; return { model: publicModel(model) };
     });
   }

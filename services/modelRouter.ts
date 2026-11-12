@@ -1,25 +1,30 @@
 import type { SharedModel, TokenBalance } from './sharedModelsClient';
 
 /**
- * AI 自己换模型：难的活用强模型（Claude / GPT 这类），简单的活用便宜模型（DeepSeek / Kimi 这类）。
+ * 模型调度（两档，一句话）：平时用便宜的；碰到「动钱、发出去收不回、做错了要重做」，换好的。
  *
- * - 只在「平台模型」之间换：用户自己的 API Key 只有一个模型，没得换；
- * - 每个项目一个「用模型的策略」：省钱 / 均衡（默认）/ 效果优先；
+ * - 日常档：整理、总结、对话、低频唤醒……除下面三种以外的所有活；
+ * - 关键档：① 动钱（下单、报价接单、验收付款）② 发出去收不回（发问卷、挂预售页、在服务广场发布）③ 出错重做；
+ * - 用哪个模型由管理员在后台给模型标「日常 / 关键」，没标的按名字和价格猜；
+ * - 项目的「花钱风格」：省钱 = 关键的活也先用便宜的、出错才升级；均衡（默认）= 关键的活用好的；效果优先 = 所有活都用好的；
  * - 换不了（模型没开、额度没了、钱包没钱）就用默认模型，绝不因为换模型让活停下来。
  *
- * 这里全是纯函数 + 一个全局的「当前这件活有多难」，App 负责把项目策略接进来。
+ * 代码里的 'simple' / 'normal' 都算日常档，'hard' 算关键档，'retry' 是出错重做（任何花钱风格都升级）。
  */
 
-export type TaskLevel = 'simple' | 'normal' | 'hard';
+export type TaskLevel = 'simple' | 'normal' | 'hard' | 'retry';
 export type ModelPolicy = 'save' | 'balanced' | 'best';
+export type Tier = 'daily' | 'key';
+export const tierOf = (t: TaskLevel): Tier => (t === 'hard' || t === 'retry' ? 'key' : 'daily');
 
 export const POLICY_LABEL: Record<ModelPolicy, string> = { save: '省钱', balanced: '均衡', best: '效果优先' };
 export const POLICY_HINT: Record<ModelPolicy, string> = {
-  save: '基本都用最便宜的模型，只有特别难的活才稍微升级',
-  balanced: '简单的活用便宜模型，难的活（拆阶段、岔路口、重做、给人交付）换最强的模型',
-  best: '一般的活和难的活都用最强的模型，只有很简单的活用默认模型',
+  save: '所有活都先用便宜的模型，只有做错了要重做时才换好的',
+  balanced: '平时用便宜的；动钱、发出去收不回、做错了要重做时，换好的',
+  best: '所有活都用好的模型（花钱多一些）',
 };
-export const TASK_LABEL: Record<TaskLevel, string> = { simple: '简单的活', normal: '一般的活', hard: '难的活' };
+export const TASK_LABEL: Record<TaskLevel, string> = { simple: '日常的活', normal: '日常的活', hard: '关键的活', retry: '出错重做' };
+export const TIER_LABEL: Record<Tier, string> = { daily: '日常的活', key: '关键的活（动钱 / 对外发布 / 出错重做）' };
 
 // ===== 这件活有多难（像 meterFor 一样按调用范围设置） =====
 let scopeTask: TaskLevel | null = null;
@@ -37,11 +42,13 @@ let router: Router | null = null;
 export const setModelRouter = (r: Router | null) => { router = r; };
 export const routeModel = (task: TaskLevel = currentTask()): ModelRoute | undefined => { try { return router?.(task); } catch { return undefined; } };
 
-/** 模型强弱（1 便宜够用 / 2 较强 / 3 最强）：按名字认，认不出来算 1 */
-export function modelStrength(m: Pick<SharedModel, 'id' | 'label' | 'provider' | 'model'>): 1 | 2 | 3 {
+/** 模型强弱（1 便宜够用 / 2 较强 / 3 最强）：管理员给模型标了档位就以标的为准，没标的按名字认，认不出来算 1 */
+export function modelStrength(m: Pick<SharedModel, 'id' | 'label' | 'provider' | 'model'> & { tier?: string }): 1 | 2 | 3 {
+  if (m.tier === 'key') return 2;
+  if (m.tier === 'daily') return 1;
   const s = `${m.provider} ${m.id} ${m.label} ${m.model}`.toLowerCase();
-  if (/anthropic|claude|opus|sonnet|\bgpt-?[5-9]|gpt-4\.1|\bo[134](-|\b)|gemini[\w.-]*pro|grok-?[3-9]/.test(s)) return 3;
-  if (/kimi|moonshot|\bk2\b|reasoner|deepseek-r1|qwen[\w.-]*max|glm-4\.[5-9]|doubao[\w.-]*pro/.test(s)) return 2;
+  if (/anthropic|claude|opus|sonnet|fable|\bgpt-?[5-9]|gpt-4\.1|\bo[134](-|\b)|gemini[\w.-]*pro|grok-?[3-9]/.test(s)) return 3;
+  if (/kimi|moonshot|\bk[23]\b|k3\.|reasoner|deepseek-r1|deepseek[\w.-]*pro|qwen[\w.-]*max|glm-[45]|doubao[\w.-]*pro/.test(s)) return 2;
   return 1;
 }
 
@@ -55,26 +62,35 @@ export interface RouteInput {
   models: SharedModel[];
   balances: Record<string, TokenBalance>;
   walletCents: number;
-  /** 用户设的默认模型（设置里选的平台模型） */
+  /** 兜底用的默认模型（设置里的平台模型）；挑不出来时用它 */
   defaultId?: string;
   policy?: ModelPolicy;
 }
 
-export function pickModel(task: TaskLevel, i: RouteInput): ModelRoute | undefined {
+/** 两档现在各是哪个模型：管理员标了就用标的（多个取最便宜），没标就猜 */
+export function tierModels(i: RouteInput): { daily?: SharedModel; key?: SharedModel } {
   const ok = i.models.filter(m => usableModel(m, i.balances[m.id], i.walletCents));
-  if (!ok.length) return undefined;
+  if (!ok.length) return {};
   const price = (m: SharedModel) => m.priceCentsPerM || 0;
-  const cheapest = [...ok].sort((a, b) => modelStrength(a) - modelStrength(b) || price(a) - price(b))[0];
-  const strongest = [...ok].sort((a, b) => modelStrength(b) - modelStrength(a) || price(a) - price(b))[0];
-  const mid = [...ok].filter(m => modelStrength(m) <= 2).sort((a, b) => modelStrength(b) - modelStrength(a) || price(a) - price(b))[0] || cheapest;
-  const def = ok.find(m => m.id === i.defaultId) || cheapest;
-  const policy = i.policy || 'balanced';
-  const r = (m: SharedModel, why: string): ModelRoute => ({ modelId: m.id, label: m.label, why });
-  if (policy === 'save') return task === 'hard' ? r(mid, '难的活，稍微升级') : r(cheapest, '省钱模式，用最便宜的');
-  if (policy === 'best') return task === 'simple' ? r(def, '简单的活，用默认模型') : r(strongest, '效果优先，用最强的');
-  return task === 'simple' ? r(cheapest, '简单的活，用便宜模型') : task === 'hard' ? r(strongest, '难的活，换最强的模型') : r(def, '一般的活，用默认模型');
+  const byPrice = (xs: SharedModel[]) => [...xs].sort((a, b) => price(a) - price(b))[0];
+  const tagged = (t: Tier) => byPrice(ok.filter(m => m.tier === t));
+  const daily = tagged('daily') || [...ok].sort((a, b) => modelStrength(a) - modelStrength(b) || price(a) - price(b))[0];
+  const strong = ok.filter(m => modelStrength(m) >= 2);
+  const key = tagged('key') || byPrice(strong.filter(m => modelStrength(m) === 2)) || byPrice(strong) || daily;
+  return { daily, key };
 }
 
-/** 给界面看：这个策略下三种活各用哪个模型 */
+export function pickModel(task: TaskLevel, i: RouteInput): ModelRoute | undefined {
+  const { daily, key } = tierModels(i);
+  if (!daily || !key) return undefined;
+  const policy = i.policy || 'balanced';
+  const r = (m: SharedModel, why: string): ModelRoute => ({ modelId: m.id, label: m.label, why });
+  if (task === 'retry') return r(key, '做错了要重做，换好的模型');
+  if (policy === 'best') return r(key, '效果优先，用好的模型');
+  if (tierOf(task) === 'key' && policy === 'balanced') return r(key, '关键的活（动钱 / 对外发布），用好的模型');
+  return r(daily, tierOf(task) === 'key' ? '省钱模式：关键的活也先用便宜的' : '日常的活，用便宜的模型');
+}
+
+/** 给界面看：这个花钱风格下两档各用哪个模型 */
 export const routePreview = (i: RouteInput) =>
-  (['simple', 'normal', 'hard'] as TaskLevel[]).map(t => ({ task: t, route: pickModel(t, i) }));
+  (['normal', 'hard'] as TaskLevel[]).map(t => ({ task: t, tier: tierOf(t), route: pickModel(t, i) }));

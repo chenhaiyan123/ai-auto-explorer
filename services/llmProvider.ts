@@ -149,9 +149,28 @@ export async function callLLM(
     try { r = await callLLMRaw(messages, options, routed); s = routed; }
     catch (e) { console.warn(`[模型] 换到「${route.label}」没成功，改用默认模型`, e); r = await callLLMRaw(messages, options, settings); }
   } else r = await callLLMRaw(messages, options, settings);
+  // 做错了要重做：要 JSON 却给不出能解析的 JSON，换关键档的模型再来一次（只在平台模型、本来不是关键模型时）
+  if (!settings && !options.model && s.provider === 'platform' && options.jsonMode && !looksLikeJSON(r.content)) {
+    const up = routeModel('retry');
+    if (up && up.modelId !== s.model) {
+      if (r.usage) reportModelUsage({ model: s.model || s.provider, provider: s.provider, input: r.usage.prompt_tokens || 0, output: r.usage.completion_tokens || 0 });
+      try { const again = await callLLMRaw(messages, options, { ...s, model: up.modelId }); s = { ...s, model: up.modelId }; r = again; }
+      catch (e) { console.warn('[模型] 换好的模型重做没成功，用原来的结果', e); }
+    }
+  }
   // 记进项目钱包（按项目归集；失败不影响干活）
   if (r.usage) reportModelUsage({ model: s.model || s.provider, provider: s.provider, input: r.usage.prompt_tokens || 0, output: r.usage.completion_tokens || 0 });
   return r;
+}
+
+/** 回复里能不能取出一段合法 JSON（模型常在 JSON 前后加说明文字，按第一个括号到最后一个括号取） */
+export function looksLikeJSON(text: string): boolean {
+  const t = String(text || '');
+  const a = Math.min(...['{', '['].map(c => { const i = t.indexOf(c); return i < 0 ? Infinity : i; }));
+  if (!Number.isFinite(a)) return false;
+  const b = Math.max(t.lastIndexOf('}'), t.lastIndexOf(']'));
+  if (b <= a) return false;
+  try { JSON.parse(t.slice(a, b + 1)); return true; } catch { return false; }
 }
 
 async function callLLMRaw(

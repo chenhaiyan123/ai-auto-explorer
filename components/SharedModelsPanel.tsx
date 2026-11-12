@@ -5,7 +5,7 @@ import { sharedRequest, type SharedCatalog, type SharedModel } from '../services
 
 const field = 'w-full rounded-lg border border-slate-600 bg-slate-950 p-2 text-sm text-slate-100';
 const button = 'rounded-lg bg-slate-700 px-3 py-2 text-sm disabled:opacity-40 hover:bg-slate-600';
-const blankModel = { id: '', label: '', provider: 'openai-compatible', baseUrl: 'https://api.deepseek.com', model: '', apiKey: '', enabled: false, dailyTokens: 100000, maxOutputTokens: 4096, priceCentsPerM: 0 };
+const blankModel: { id: string; label: string; provider: string; baseUrl: string; model: string; apiKey: string; enabled: boolean; dailyTokens: number; maxOutputTokens: number; priceCentsPerM: number; tier?: '' | 'daily' | 'key' } = { id: '', label: '', provider: 'openai-compatible', baseUrl: 'https://api.deepseek.com', model: '', apiKey: '', enabled: false, dailyTokens: 100000, maxOutputTokens: 4096, priceCentsPerM: 0, tier: '' };
 function ModelStatus({ model }: { model: SharedModel }) {
   const s = sharedModelStatus(model);
   return <p className={`flex items-center gap-2 text-xs ${s.available ? 'text-emerald-300' : 'text-slate-400'}`}><span aria-hidden="true" className={`h-2 w-2 rounded-full ${s.available ? 'bg-emerald-400' : 'bg-slate-500'}`} />{s.label}</p>;
@@ -36,7 +36,7 @@ export default function SharedModelsPanel({ onClose, embedded = false, personalO
       <div className="grid sm:grid-cols-2 gap-3">{data?.models.map(m => <article key={m.id} className="rounded-xl border border-slate-700 p-3 space-y-2">
         <h3 className="font-semibold">{m.label}</h3><ModelStatus model={m} /><p className="text-xs text-slate-400 break-all">{m.model} · {m.provider}</p>
         <p className="text-sm">可用 {(data.balances[m.id]?.available || 0).toLocaleString()} · 已用 {(data.balances[m.id]?.spent || 0).toLocaleString()} · 预留 {(data.balances[m.id]?.held || 0).toLocaleString()} Token</p>
-        <p className="text-xs text-slate-400">{m.priceCentsPerM ? `钱包价 ¥${(m.priceCentsPerM / 100).toFixed(2)} / 百万 Token，额度不够时自动从 AI 钱包兑换` : '未设钱包价：不能用 AI 钱包余额'}</p>
+        {m.tier && <p className="text-xs text-violet-300">{m.tier === 'key' ? '关键档' : '日常档'}</p>}<p className="text-xs text-slate-400">{m.priceCentsPerM ? `钱包价 ¥${(m.priceCentsPerM / 100).toFixed(2)} / 百万 Token，额度不够时自动从 AI 钱包兑换` : '未设钱包价：不能用 AI 钱包余额'}</p>
         {session?.isAdmin && <><p className="text-xs text-slate-400">全站今日 {m.usedToday.toLocaleString()} / {m.dailyTokens.toLocaleString()} Token（含预留）</p><button className={button} disabled={busy} onClick={() => edit(m)}>{ui("编辑模型")}</button></>}
       </article>)}</div>
       <p className="text-xs text-slate-400">绿点：已配置 Key 且已开放；灰点：未配置、已暂停或日额度受限。状态不代表实时连接检测，个人余额另行计算。</p>
@@ -57,6 +57,7 @@ export default function SharedModelsPanel({ onClose, embedded = false, personalO
             <label className="block">API Key<input className={field} type="password" autoComplete="new-password" value={model.apiKey} onChange={e => setModel({ ...model, apiKey: e.target.value })} placeholder={editing ? '留空保留原 Key；更改接口后需重新填写' : '仅发送到平台后台，加密保存'} /></label>
             <div className="grid sm:grid-cols-2 gap-3"><label>{ui("全站每日 Token 上限")}<input className={field} type="number" required min={0} max={1000000000} value={model.dailyTokens} onChange={e => setModel({ ...model, dailyTokens: Number(e.target.value) })} /></label><label>{ui("单次最大输出 Token")}<input className={field} type="number" required min={64} max={16384} value={model.maxOutputTokens} onChange={e => setModel({ ...model, maxOutputTokens: Number(e.target.value) })} /></label></div>
             <label className="block">{ui("AI 钱包兑换价（元 / 百万 Token，0 = 不允许用钱包余额）")}<input className={field} type="number" min={0} max={100000} step={0.01} value={(model.priceCentsPerM || 0) / 100} onChange={e => setModel({ ...model, priceCentsPerM: Math.round(Number(e.target.value) * 100) })} /><span className="text-xs text-slate-500">按供应商成价 + 你的毛利定；按输入输出合计 Token 扣。</span></label>
+            <label className="block">{ui("调度档位（AI 自动挑模型时用）")}<select className={field} value={model.tier || ''} onChange={e => setModel({ ...model, tier: e.target.value as '' | 'daily' | 'key' })}><option value="">不指定（按名字和价格自动判断）</option><option value="daily">日常档：整理、总结、对话等大部分活</option><option value="key">关键档：动钱、对外发布、出错重做</option></select><span className="text-xs text-slate-500">规则：平时用日常档；碰到动钱、发出去收不回、做错了要重做，换关键档。同一档标了多个，用钱包价最便宜的。</span></label>
             <label className="flex items-center gap-2"><input type="checkbox" checked={model.enabled} onChange={e => setModel({ ...model, enabled: e.target.checked })} />{ui("向用户开放此模型")}</label>
             <p className="text-xs text-slate-400">模型日上限按 UTC 日期重置。Token 额度不是金额，不同模型的单位成本不同。保存不会自动发起付费测试。</p>
             <div className="flex gap-2"><button className={button} type="submit">{ui("保存共享模型")}</button>{editing && <button className={button} type="button" onClick={() => { setEditing(false); setModel(blankModel); }}>{ui("取消编辑")}</button>}</div>

@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { sharedRequest, SHARED_API, type SharedCatalog, type SharedModel } from '../services/sharedModelsClient';
 import { loadLLMSettings, saveLLMSettings } from '../services/llmProvider';
 import { BILLING_CHANGED } from '../services/billingClient';
-import { POLICY_LABEL, POLICY_HINT, TASK_LABEL, routePreview, modelStrength, type ModelPolicy } from '../services/modelRouter';
+import { POLICY_LABEL, POLICY_HINT, TIER_LABEL, routePreview, modelStrength, type ModelPolicy } from '../services/modelRouter';
 
 /**
  * AI 用哪个模型干活、给模型充 API 额度。
@@ -52,14 +52,13 @@ const WalletModels: React.FC<{
   return (
     <section className="rounded-xl border border-slate-700 bg-slate-900 p-3 space-y-2" aria-label="AI 用的模型">
       <div className="flex items-center gap-2 flex-wrap">
-        <span className="text-[13px] font-semibold text-slate-200">🧠 AI 用的模型 · API 额度</span>
-        <span className="text-[11px] text-slate-500">额度不够时会自动从钱包兑换；也可以先充好</span>
-        {pick && <button onClick={() => use(pick, true)} className="ml-auto text-[12px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300">让 AI 自己挑（最省钱）</button>}
+        <span className="text-[13px] font-semibold text-slate-200">🧠 AI 怎么花模型的钱</span>
+        <span className="text-[11px] text-slate-500">模型由平台自动挑，你只选花钱风格；费用从钱包按用量扣</span>
       </div>
       {onPolicy && (
         <div className="rounded-lg border border-violet-700/40 bg-violet-950/20 p-2.5 space-y-2" aria-label="AI 自己换模型">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[12px] font-semibold text-slate-200">🔀 AI 自己换模型</span>
+            <span className="text-[12px] font-semibold text-slate-200">花钱风格</span>
             <div className="flex gap-1" role="radiogroup" aria-label="用模型的策略">
               {(['save', 'balanced', 'best'] as ModelPolicy[]).map(p => (
                 <button key={p} role="radio" aria-checked={(policy || 'balanced') === p} onClick={() => onPolicy(p)}
@@ -71,15 +70,16 @@ const WalletModels: React.FC<{
           {cat && (() => {
             const pv = routePreview({ models: cat.models, balances: cat.balances || {}, walletCents: cat.walletCents || 0, defaultId: current.provider === 'platform' ? current.model : undefined, policy });
             return pv.some(x => x.route)
-              ? <ul className="text-[11px] text-slate-300 space-y-0.5">{pv.map(x => <li key={x.task}>· {TASK_LABEL[x.task]}：{x.route ? x.route.label : '—'}</li>)}</ul>
+              ? <ul className="text-[11px] text-slate-300 space-y-0.5">{pv.map(x => <li key={x.task}>· {TIER_LABEL[x.tier]}：{x.route ? x.route.label : '—'}</li>)}</ul>
               : <p className="text-[11px] text-amber-300">现在没有能用的平台模型（钱包没钱、或模型没开放钱包价），AI 会一直用默认模型。</p>;
           })()}
           {current.provider !== 'platform' && <p className="text-[11px] text-slate-500">你现在用的是自己的 API Key，只有一个模型可用，换不了；在设置里改成平台模型后，AI 才能按难易自己换。</p>}
-          {!models.some(m => modelStrength(m) === 3) && <p className="text-[11px] text-slate-500">平台还没开放 Claude / GPT 这类最强模型，难的活会用现有里最强的（比如 Kimi）。</p>}
         </div>
       )}
       {err && <p className="text-[12px] text-slate-500">模型列表暂时读不到（登录正式网站后可见）。</p>}
       {!err && !models.length && cat && <p className="text-[12px] text-slate-500">平台还没有开放共享模型。</p>}
+      <details className="text-[12px]"><summary className="cursor-pointer text-slate-400">高级：手动指定兜底模型、提前给模型充额度</summary>
+      {pick && <button onClick={() => use(pick, true)} className="mt-1 text-[12px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-emerald-300">兜底模型用最省钱的</button>}
       <ul className="divide-y divide-slate-800">
         {models.map(m => {
           const b = cat?.balances[m.id];
@@ -98,8 +98,9 @@ const WalletModels: React.FC<{
           );
         })}
       </ul>
+      <p className="text-[11px] text-slate-500">「默认」只在平台挑不出模型时兜底；平时 AI 按上面的花钱风格自动挑。</p>
+      </details>
       {msg && <p role="status" className="text-[12px] text-emerald-300">{msg}</p>}
-      <p className="text-[11px] text-slate-500">AI 团队里每个角色也可以单独选模型（「AI 团队」→ 团队设置）。</p>
     </section>
   );
 };

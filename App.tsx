@@ -2375,7 +2375,7 @@ ${plan.lead.duty}
 
   const executeReality = useCallback(async (pid: string, node: ProblemNode, a: RealityAction) => {
     const proj = projectsRef.current.find(p => p.id === pid);
-    const llm = async (messages: { role: string; content: string }[]) => (await meterFor(pid, () => callLLM(messages as any, { jsonMode: true, maxTokens: 800, timeoutMs: 60000, task: 'simple' }))).content;
+    const llm = async (messages: { role: string; content: string }[]) => (await meterFor(pid, () => callLLM(messages as any, { jsonMode: true, maxTokens: 800, timeoutMs: 60000, task: 'hard' }))).content; // 判断真实数据算不算证据：关键档
     const spent = (cents: number) => { if (cents && proj?.autonomy?.on) patchAutonomy(pid, { marketCents: (projectsRef.current.find(p => p.id === pid)?.autonomy?.marketCents || 0) + cents }); };
     try {
       if (a.type === 'survey') {
@@ -2434,7 +2434,7 @@ ${plan.lead.duty}
       try { cat = await loadPlatformCatalog(); } catch { pmActRef.current?.(node); return '平台服务暂时连不上，改去服务广场找人'; }
       const ready = Object.fromEntries(cat.services.map(s => [s.id, s.ready]));
       if (force && force !== 'market' && !ready[force]) { const m = `「${force === 'survey' ? '问卷' : force === 'page' ? '预售页' : force === 'poi' ? '门店统计' : force === 'stats' ? '宏观数据' : '企业信息'}」服务还没开通（管理员要先在后台填密钥）`; pushFeedItem(feedStatus(m, { tone: 'warn' }), pid); return m; }
-      const resp = await meterFor(pid, () => callLLM(buildActionMessages(proj, node, ready, cat.prices, force) as any, { jsonMode: true, maxTokens: 1500, timeoutMs: 90000 }));
+      const resp = await meterFor(pid, () => callLLM(buildActionMessages(proj, node, ready, cat.prices, force) as any, { jsonMode: true, maxTokens: 1500, timeoutMs: 90000, task: 'hard' }));
       const a = parseAction(resp.content, ready) || { type: 'market' as const, why: '' };
       if (a.type === 'market') { pmActRef.current?.(node); return `这件事平台服务做不了，改去服务广场找人：${a.why}`; }
       if (a.type === 'none') { noteAuto('think', `「${node.title}」暂时不需要去现实里验证：${a.why}`, node.id, pid); return `判断现在还不用去现实里验证：${a.why}`; }
@@ -2529,7 +2529,7 @@ ${plan.lead.duty}
           }
           if (!shouldIngest(c)) continue;
           const node = proj.nodes?.find(n => n.id === c.nodeId);
-          const resp = await meterFor(pid, () => callLLM(buildIngestMessages(proj, node, c, raw) as any, { jsonMode: true, maxTokens: 600, timeoutMs: 60000, task: 'simple' }));
+          const resp = await meterFor(pid, () => callLLM(buildIngestMessages(proj, node, c, raw) as any, { jsonMode: true, maxTokens: 600, timeoutMs: 60000, task: 'hard' }));
           const sum = parseIngest(resp.content);
           const now = c.kind === 'survey' || c.kind === 'audio' ? c.count || 0 : (c.visitors || 0) + (c.leads || 0) * 10 + (c.deposits || 0) * 30;
           patchChecks(pid, l => patchCheck(l, c.id, { ingested: c.kind === 'audio' ? 1 : now, summary: sum?.claim, ...(c.kind === 'audio' ? { closed: true } : {}) }));

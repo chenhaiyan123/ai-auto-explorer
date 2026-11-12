@@ -18,23 +18,27 @@ ok(!usableModel(ds, undefined, 50), '钱包不到 ¥1：用不了');
 ok(!usableModel({ ...ds, enabled: false }, undefined, 10000) && !usableModel({ ...ds, usedToday: 5e6 }, undefined, 10000), '暂停 / 今日用完：用不了');
 
 const base = { models: [ds, kimi, claude, gpt, qwen], balances: {}, walletCents: 10000, defaultId: 'economy' };
-ok(pickModel('simple', base)?.modelId === 'qwen', '均衡：简单的活用最便宜的');
-ok(pickModel('normal', base)?.modelId === 'economy', '均衡：一般的活用默认模型');
-ok(pickModel('hard', base)?.modelId === 'claude', '均衡：难的活用最强里最便宜的');
-ok(pickModel('hard', { ...base, policy: 'save' })?.modelId === 'kimi', '省钱：难的活只升级到较强');
-ok(pickModel('normal', { ...base, policy: 'save' })?.modelId === 'qwen', '省钱：一般的活也用最便宜的');
-ok(pickModel('normal', { ...base, policy: 'best' })?.modelId === 'claude' && pickModel('simple', { ...base, policy: 'best' })?.modelId === 'economy', '效果优先');
-ok(pickModel('hard', { ...base, models: [ds, kimi, qwen] })?.modelId === 'kimi', '没开放 Claude / GPT：难的活用现有最强');
+// 没标档位：日常 = 最便宜的；关键 = 较强里最便宜的（Kimi），不是最贵的 Claude
+ok(pickModel('simple', base)?.modelId === 'qwen' && pickModel('normal', base)?.modelId === 'qwen', '均衡：日常的活用最便宜的');
+ok(pickModel('hard', base)?.modelId === 'kimi', '均衡：关键的活用较强里最便宜的');
+ok(pickModel('hard', { ...base, policy: 'save' })?.modelId === 'qwen', '省钱：关键的活也先用便宜的');
+ok(pickModel('retry', { ...base, policy: 'save' })?.modelId === 'kimi', '省钱：出错重做也升级');
+ok(pickModel('normal', { ...base, policy: 'best' })?.modelId === 'kimi' && pickModel('simple', { ...base, policy: 'best' })?.modelId === 'kimi', '效果优先：所有活都用关键模型');
+// 管理员标了档位：以标的为准
+const tagged = { ...base, models: [ds, kimi, { ...claude, tier: 'key' as const }, gpt, { ...qwen, tier: '' as const }, { ...ds, id: 'flash', label: 'Flash', tier: 'daily' as const, priceCentsPerM: 900 }] };
+ok(pickModel('normal', tagged)?.modelId === 'flash' && pickModel('hard', tagged)?.modelId === 'claude', '标了日常 / 关键：按标的用');
+ok(pickModel('hard', { ...base, models: [ds, qwen] })?.modelId === 'qwen', '没有较强的模型：关键的活也用日常模型');
 ok(pickModel('hard', { ...base, models: [ds, kimi, claude], walletCents: 0 }) === undefined, '钱包没钱、没额度：不换（用默认）');
-ok(pickModel('hard', { ...base, models: [ds, { ...claude, usedToday: 5e6 }] })?.modelId === 'economy', '强模型今天用完了：退回能用的');
-ok(routePreview(base).map(x => x.route?.modelId).join() === 'qwen,economy,claude', '界面预览');
+ok(pickModel('hard', { ...base, models: [ds, { ...kimi, usedToday: 5e6 }, { ...claude, usedToday: 5e6 }] })?.modelId === 'economy', '好模型今天用完了：退回能用的');
+ok(routePreview(base).map(x => `${x.tier}:${x.route?.modelId}`).join() === 'daily:qwen,key:kimi', '界面预览两档');
+ok(modelStrength({ id: 'p', label: 'DeepSeek Pro', provider: 'openai-compatible', model: 'deepseek-v4-pro' }) === 2 && modelStrength({ id: 'f', label: 'Flash', provider: 'openai-compatible', model: 'deepseek-flash' }) === 1, '新 DeepSeek 型号认得出强弱');
 
 // 难度范围 + 路由器
 setModelRouter(t => pickModel(t, base));
 (async () => {
   ok(currentTask() === 'normal', '默认一般');
   const inner = await asTask('hard', async () => { await new Promise(r => setTimeout(r, 5)); return routeModel()?.modelId; });
-  ok(inner === 'claude' && currentTask() === 'normal', 'asTask 范围内按难的活挑，结束后恢复');
+  ok(inner === 'kimi' && currentTask() === 'normal', 'asTask 范围内按关键的活挑，结束后恢复');
   setModelRouter(() => { throw new Error('boom'); });
   ok(routeModel('hard') === undefined, '路由出错不影响干活');
   console.log(`model-router: ${pass} passed, ${fail} failed`);
