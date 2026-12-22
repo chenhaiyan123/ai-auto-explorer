@@ -36,7 +36,7 @@ const loadPos = (): Pos => {
   return defaultPos();
 };
 
-const ChatLauncher: React.FC = () => {
+const ChatLauncher: React.FC<{ compact?: boolean }> = ({ compact }) => {
   const [dismissed, setDismissed] = useState(isChatDismissed());
   const [pos, setPos] = useState<Pos>(() => (typeof window === 'undefined' ? { x: 0, y: 0 } : loadPos()));
   const [dragging, setDragging] = useState(false);
@@ -73,19 +73,33 @@ const ChatLauncher: React.FC = () => {
     setPos(next);
   };
 
+  const launch = useCallback(() => {
+    if (!openChat()) {
+      setTip('客服挂件还在加载，稍等一下再点');
+      setTimeout(() => setTip(''), 2500);
+    }
+  }, []);
+
   const finishDrag = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     if (!dragging) return;
     setDragging(false);
     try { (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId); } catch { /* 忽略 */ }
     try { localStorage.setItem(POS_KEY, JSON.stringify(pos)); } catch { /* 忽略 */ }
     if (movedRef.current) return;   // 是拖动，不是点击
-    if (!openChat()) {
-      setTip('客服挂件还在加载，稍等一下再点');
-      setTimeout(() => setTip(''), 2500);
-    }
-  }, [dragging, pos]);
+    launch();
+  }, [dragging, pos, launch]);
 
   if (!isChatEnabled() || dismissed) return null;
+
+  if (compact) return <div className="relative">
+    <button onClick={launch} title="联系客服" aria-label="联系客服" className="p-1.5 rounded text-slate-400 hover:bg-slate-700">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
+        <path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-6 4v-4a2 2 0 0 1-1-2V6a2 2 0 0 1 2-2Z" />
+        <path d="M7 11h2m2 0h2m2 0h2" />
+      </svg>
+    </button>
+    {tip && <div role="status" className="absolute z-10 top-full right-0 whitespace-nowrap rounded bg-slate-800 p-2 text-xs text-slate-200">{tip}</div>}
+  </div>;
 
   return (
     <div

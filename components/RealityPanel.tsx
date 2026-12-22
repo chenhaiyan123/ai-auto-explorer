@@ -5,7 +5,7 @@ import type { RealityCheck } from '../services/realityActions';
  * 现实验证：AI 发出去的问卷、预售页、查过的企业，以及回来的真实数字。
  * 链接要发到目标人群手里才有回答——这里一键复制。
  */
-const ICON: Record<RealityCheck['kind'], string> = { survey: '📋', page: '🧪', company: '🔎', audio: '🎙', poi: '📍', stats: '📊' };
+const ICON: Record<RealityCheck['kind'], string> = { survey: '📋', page: '🧪', company: '🔎', audio: '🎙', poi: '📍', stats: '📊', mcp: '🔌' };
 
 const RealityPanel: React.FC<{ checks?: RealityCheck[]; onSync: () => Promise<void>; onClose: (id: string) => void; onOpenNode: (id: string) => void; onUpload?: (f: File) => Promise<void> }> = ({ checks = [], onSync, onClose, onOpenNode, onUpload }) => {
   const [busy, setBusy] = useState(false);

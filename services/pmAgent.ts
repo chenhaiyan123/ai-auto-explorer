@@ -73,7 +73,9 @@ export async function pmBuyOrPost(project: Project, node: ProblemNode, pm: PmTok
   const state = await as<MarketState>('/state');
   const already = (state.demands || []).find(d => d.mine && d.title === draft.title && d.status === 'open');
   if (already) return { kind: 'demand', title: already.title, budgetCents: already.budgetCents, demandId: already.id };
-  const affordable = matchServices(state.services, seek, 10).filter((s: ServiceListing) => s.priceCents > 0 && s.priceCents <= pm.maxOrderCents).sort((a, b) => a.priceCents - b.priceCents);
+  // 履约记录够多、而且违约率高的服务方不选；新服务方照常给机会（没有记录不等于不可靠）
+  const reliable = (s: ServiceListing) => !s.record || s.record.newcomer || (s.record.defaultRate ?? 0) < 30;
+  const affordable = matchServices(state.services, seek, 10).filter((s: ServiceListing) => s.priceCents > 0 && s.priceCents <= pm.maxOrderCents && reliable(s)).sort((a, b) => a.priceCents - b.priceCents);
   const pick = affordable[0];
   if (pick) {
     const o = await as<{ id: string; revision: number }>('/requests', 'POST', { requestId: crypto.randomUUID(), serviceId: pick.id, revision: pick.revision, quantity: 1, requirements: draft.requirements, acceptance: draft.acceptance });
@@ -140,7 +142,8 @@ export async function pmDeliver(state: MarketState, llm: LLM, as: MarketRequest)
 验收标准：${o.acceptance}
 你的接单方案：${o.quote.description}
 
-直接给出交付内容（Markdown，不超过 4000 字），要具体、能直接用；资料来源写清楚，不确定的标明「待核实」。最后一段写「局限」：哪些没做到、为什么。`;
+直接给出交付内容（Markdown，不超过 4000 字），要具体、能直接用；资料来源写清楚，不确定的标明「待核实」。
+买方会逐条对照上面的验收标准检查，每一条都要有对应的内容。最后一段写「局限」：哪几条没做到、为什么。`;
     const text = (await llm([{ role: 'user', content: prompt }], false, 'hard')).trim();
     if (!text) continue;
     const limIdx = text.lastIndexOf('局限');

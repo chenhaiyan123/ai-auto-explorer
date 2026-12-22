@@ -83,6 +83,7 @@ export const SimSlider: React.FC<{
     </label>
     <input
       type="range"
+      aria-label={label}
       min={min} max={max} step={step} value={value}
       onChange={e => onChange(Number(e.target.value))}
       className="flex-1 h-1 accent-blue-500 cursor-pointer min-w-0"

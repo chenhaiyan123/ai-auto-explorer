@@ -96,8 +96,10 @@ export async function createWakeServer(options = {}) {
   const starterTokens = Number(env.WAKE_STARTER_TOKENS || 0);
   const starterPool = Number(env.WAKE_STARTER_POOL_TOKENS || 0);
   if (![starterTokens, starterPool].every(n => Number.isSafeInteger(n) && n >= 0 && n <= 10000000)) throw new Error('初始体验额度配置无效');
-  const globalCap = Number(env.WAKE_GLOBAL_DAILY_CALLS || 100);
-  if (!Number.isInteger(globalCap) || globalCap < 1 || globalCap > 1000) throw new Error('后台总调用上限必须是 1–1000 的整数');
+  // Only an explicit opt-out removes the site-wide count cap. Keep counting for
+  // diagnostics and a possible switch back to a finite cap during the same day.
+  const globalCap = env.WAKE_GLOBAL_DAILY_CALLS === 'unlimited' ? null : Number(env.WAKE_GLOBAL_DAILY_CALLS || 100);
+  if (globalCap !== null && (!Number.isInteger(globalCap) || globalCap < 1 || globalCap > 1000)) throw new Error('后台总调用上限必须是 1–1000 的整数或 unlimited');
   const authAPI = (env.WAKE_AUTH_API || '').replace(/\/+$/, '');
   if (!authAPI && !env.WAKE_DEV_TOKEN) throw new Error('必须配置 WAKE_AUTH_API；独立开发可配置 WAKE_DEV_TOKEN');
   if (authAPI && !authAPI.startsWith('https://')) throw new Error('登录验证接口必须使用 HTTPS');
@@ -128,7 +130,7 @@ export async function createWakeServer(options = {}) {
       const day = new Date().toISOString().slice(0, 10); let record;
       try { record = JSON.parse(await fs.readFile(ledgerFile, 'utf8')); } catch (e) { if (e.code !== 'ENOENT') throw e; }
       const used = record?.day === day ? record.calls : 0;
-      if (used >= globalCap) throw new Error('后台今日总调用预算已用完');
+      if (globalCap !== null && used >= globalCap) throw new Error('后台今日总调用预算已用完');
       await storage.atomic(ledgerFile, { day, calls: used + 1 });
     }); ledgerQueue = next; return next;
   };
@@ -476,7 +478,11 @@ export async function createWakeServer(options = {}) {
     registry.seen(owner, url.pathname.split('/')[1] || 'visit');
     try {
       // 平台直连服务：问卷、企业信息、预售页（按次从 AI 钱包扣费）
-      if (url.pathname.startsWith('/platform/') || url.pathname === '/admin/platform') {
+      if (url.pathname.startsWith('/platform/') || url.pathname === '/admin/platform' || url.pathname === '/admin/platform/mcp/probe') {
+        if (url.pathname === '/admin/platform/mcp/probe') {
+          if (!admins.has(owner)) { send(403, { error: '需要后台授权的管理员身份' }); return; }
+          if (req.method === 'POST') { send(200, await platform.mcpProbe(await readBody(req))); return; }
+        }
         if (url.pathname === '/admin/platform') {
           if (!admins.has(owner)) { send(403, { error: '需要后台授权的管理员身份' }); return; }
           if (req.method === 'PUT') { send(200, await platform.configure(await readBody(req))); return; }
@@ -499,6 +505,7 @@ export async function createWakeServer(options = {}) {
         const audioRes = url.pathname.match(/^\/platform\/audio\/([A-Za-z0-9_-]{8,20})$/);
         if (req.method === 'GET' && audioRes) { send(200, await platform.audioResult(owner, audioRes[1])); return; }
         if (req.method === 'POST' && url.pathname === '/platform/poi') { send(200, await platform.poi(owner, await readBody(req))); return; }
+        if (req.method === 'POST' && url.pathname === '/platform/mcp/call') { send(200, await platform.mcpCall(owner, await readBody(req))); return; }
         if (req.method === 'POST' && url.pathname === '/platform/stats') { send(200, await platform.stats(owner, await readBody(req))); return; }
         if (req.method === 'GET' && url.pathname === '/platform/papers') { send(200, await platform.papers(owner, { q: url.searchParams.get('q'), n: url.searchParams.get('n') })); return; }
         if (req.method === 'POST' && url.pathname === '/platform/papers/verify') { send(200, await platform.verifyDois(owner, await readBody(req))); return; }

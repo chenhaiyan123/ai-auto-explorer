@@ -13,9 +13,9 @@ const ctx = { projectId: 'p', branchId: 'main', scopeId: 'root', question: '西�
 const query = '?projectId=p&branchId=main&scopeId=root';
 const grant = (owner = 'user@example.test', tokens = 100000) => ({ requestId: randomUUID(), owner, tokens, modelId: model.id, note: '模拟测试额度，不涉及收款' });
 const chat = () => ({ requestId: randomUUID(), modelId: model.id, maxTokens: 256, messages: [{ role: 'user', content: '模拟请求' }] });
-async function fixture(t) {
+async function fixture(t, globalCalls = '100') {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'shared-test-'));
-  const env = { WAKE_DATA_DIR: dir, WAKE_MASTER_KEY: randomBytes(32).toString('base64'), WAKE_AUTH_API: 'https://auth.example.test', WAKE_ADMIN_IDENTITIES: 'admin@example.test', WAKE_GLOBAL_DAILY_CALLS: '100' };
+  const env = { WAKE_DATA_DIR: dir, WAKE_MASTER_KEY: randomBytes(32).toString('base64'), WAKE_AUTH_API: 'https://auth.example.test', WAKE_ADMIN_IDENTITIES: 'admin@example.test', WAKE_GLOBAL_DAILY_CALLS: globalCalls };
   const requests = []; let response = { choices: [{ message: { content: 'OK' }, finish_reason: 'stop' }], usage: { prompt_tokens: 60, completion_tokens: 40, total_tokens: 100 } };
   let fetchHook;
   const fetcher = async (url, options) => {
@@ -40,6 +40,24 @@ async function fund(f, tokens) {
   assert.equal((await f.req('/admin/shared/models', 'PUT', model, 'admin')).status, 200);
   assert.equal((await f.req('/admin/shared/grants', 'POST', grant('user@example.test', tokens), 'admin')).status, 200);
 }
+test('unlimited 取消全站次数限制，跨重启仍统计调用并校验模型额度和账户余额', async t => {
+  const f = await fixture(t, 'unlimited');
+  await fund(f, 100000);
+  const file = path.join(f.dir, '.budget-ledger.json');
+  const day = new Date().toISOString().slice(0, 10);
+  await fs.writeFile(file, JSON.stringify({ day, calls: 40 }));
+  assert.equal((await f.req('/shared/chat', 'POST', chat())).status, 200);
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).calls, 41);
+  await f.restart();
+  await fs.writeFile(file, JSON.stringify({ day, calls: 10000 }));
+  assert.equal((await f.req('/shared/chat', 'POST', chat())).status, 200);
+  assert.equal(JSON.parse(await fs.readFile(file, 'utf8')).calls, 10001);
+  assert.equal((await f.req('/shared/chat', 'POST', chat(), 'other')).status, 402);
+  await f.req('/admin/shared/models', 'PUT', { ...model, dailyTokens: 10 }, 'admin');
+  assert.equal((await f.req('/shared/chat', 'POST', chat())).status, 429);
+  assert.equal(f.requests.length, 2);
+  assert.equal((await f.req('/shared/catalog')).body.balances.economy.spent, 200);
+});
 test('额度预检与真实预留相同，预检不扣额度、不生成调用且不向供应商发请求', async t => {
   const f = await fixture(t); await fund(f, 100000);
   const shared = new SharedModels(f.app.storage, new Set(['api.deepseek.com']), async () => { throw new Error('unexpected network'); }, async () => { throw new Error('unexpected quota'); });

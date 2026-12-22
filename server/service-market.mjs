@@ -1,5 +1,6 @@
 import { permissions, permitted, moneyLimit, commitBudget, demandView, publishDemand, respondDemand, demandAction } from './market-demands.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { DAY, MAX_REWORKS, REWORK_DAYS, parseCriteria, criteriaText, criteriaOf, parseChecks, parseFailed, deadlines, dueAt, reworkCount, sweep, sellerRecord, buyerRecord } from './market-terms.mjs';
 const hash = v => createHash('sha256').update(v).digest('hex');
 const KEY = hash('hiexplore-service-market-v1');
 const fail = (message, status = 400) => Object.assign(new Error(message), { status });
@@ -9,13 +10,17 @@ const text = (v, max, required = true) => {
 };
 const categories = ['printing', 'sensing', 'compute', 'lab', 'human', 'other'];
 const context = v => v ? Object.fromEntries(['projectId', 'branchId', 'scopeId'].map(k => [k, text(v[k], 160)])) : null;
-const publicService = (s, owner) => {
+const publicService = (s, owner, record) => {
   const { owner: omitted, contact, tokenId, ...safe } = s;
-  return { ...safe, mine: omitted === owner, ...(omitted === owner ? { contact } : {}) };
+  return { ...safe, mine: omitted === owner, ...(omitted === owner ? { contact } : {}), ...(record ? { record } : {}) };
 };
-const publicOrder = (o, actor) => {
+/** records：可选，(角色, 账号) → 对方的履约记录；只在 view 里算，避免每次操作都扫全表 */
+const publicOrder = (o, actor, records) => {
   const { buyer, seller, tokenId, sellerTokenId, requestKey, requestHash, ...safe } = o;
-  return { ...safe, ...(actor.agent ? { buyerContact: '', sellerContact: '' } : {}), ...(seller === actor.owner ? { context: null } : {}), side: buyer === actor.owner ? 'buyer' : 'seller' };
+  const side = buyer === actor.owner ? 'buyer' : 'seller';
+  return { ...safe, criteria: criteriaOf(o), deadlines: deadlines(o), reworks: reworkCount(o), maxReworks: MAX_REWORKS,
+    ...(records ? { counterpartyRecord: side === 'buyer' ? records('seller', seller) : records('buyer', buyer) } : {}),
+    ...(actor.agent ? { buyerContact: '', sellerContact: '' } : {}), ...(seller === actor.owner ? { context: null } : {}), side };
 };
 const receipt = input => {
   const summary = text(input.summary, 5000), source = text(input.source, 1200);
@@ -62,14 +67,18 @@ export class ServiceMarket {
     return this.tx(s => {
       this.checkActor(s, actor);
       const token = actor.agent ? s.tokens.find(t => t.id === actor.tokenId) : null;
+      // 履约记录按账号算一次缓存起来（服务卡片、方案、订单对方都用它）
+      const cache = new Map();
+      const records = (role, owner) => { const k = role + ':' + owner; if (!cache.has(k)) cache.set(k, role === 'seller' ? sellerRecord(s.orders, owner) : buyerRecord(s.orders, owner)); return cache.get(k); };
       return { settlement: 'external', walletSettlement: true, deviceControl: false,
         agentAuthorization: token ? { permissions: token.permissions || [], maxOrderCents: token.maxOrderCents || 0, remainingQuoteCents: Math.max(0, (token.totalBudgetCents || 0) - (token.committedCents || 0)), expiresAt: token.expiresAt } : null,
-        demands: s.demands.filter(d => (d.status === 'open' && d.deadline > Date.now()) || (!actor.anonymous && (d.owner === actor.owner || d.bids.some(b => b.owner === actor.owner)))).map(d => demandView(d, actor)),
-        services: s.services.filter(x => x.published || (!actor.agent && !actor.anonymous && x.owner === actor.owner)).map(x => publicService(x, actor.agent || actor.anonymous ? null : actor.owner)),
+        demands: s.demands.filter(d => (d.status === 'open' && d.deadline > Date.now()) || (!actor.anonymous && (d.owner === actor.owner || d.bids.some(b => b.owner === actor.owner)))).map(d => demandView(d, actor, owner => records('seller', owner))),
+        services: s.services.filter(x => x.published || (!actor.agent && !actor.anonymous && x.owner === actor.owner)).map(x => publicService(x, actor.agent || actor.anonymous ? null : actor.owner, records('seller', x.owner))),
+        myRecord: actor.anonymous ? null : { asSeller: records('seller', actor.owner), asBuyer: records('buyer', actor.owner) },
         // 全站有多少人在挂服务 / 挂需求（不暴露是谁）
         stats: { providers: new Set(s.services.filter(x => x.published).map(x => x.owner)).size, requesters: new Set(s.demands.filter(d => d.status === 'open').map(d => d.owner)).size },
         anonymous: !!actor.anonymous,
-        orders: actor.anonymous ? [] : s.orders.filter(o => actor.agent ? ((o.buyer === actor.owner && o.tokenId === actor.tokenId) || (o.seller === actor.owner && o.sellerTokenId === actor.tokenId && !!o.sharedAt)) : o.buyer === actor.owner || (o.seller === actor.owner && !!o.sharedAt)).map(o => publicOrder(o, actor)),
+        orders: actor.anonymous ? [] : s.orders.filter(o => actor.agent ? ((o.buyer === actor.owner && o.tokenId === actor.tokenId) || (o.seller === actor.owner && o.sellerTokenId === actor.tokenId && !!o.sharedAt)) : o.buyer === actor.owner || (o.seller === actor.owner && !!o.sharedAt)).map(o => publicOrder(o, actor, records)),
         tokens: actor.agent || actor.anonymous ? [] : s.tokens.filter(t => t.owner === actor.owner).map(({ hash: ignored, owner: ignoredOwner, ...t }) => t) };
     });
   }
@@ -116,7 +125,8 @@ export class ServiceMarket {
     return this.tx(s => {
       this.checkActor(s, actor);
       const requestKey = `${actor.owner}:${actor.tokenId || 'human'}:${text(input.requestId, 100)}`;
-      const canonical = { serviceId: text(input.serviceId, 80), revision: input.revision, quantity: input.quantity, requirements: text(input.requirements, 5000), acceptance: text(input.acceptance, 1500), context: actor.agent ? actor.context : context(input.context) };
+      const criteria = parseCriteria(input);
+      const canonical = { serviceId: text(input.serviceId, 80), revision: input.revision, quantity: input.quantity, requirements: text(input.requirements, 5000), acceptance: criteriaText(criteria), criteria, context: actor.agent ? actor.context : context(input.context) };
       const requestHash = hash(JSON.stringify(canonical));
       const prior = s.orders.find(o => o.requestKey === requestKey);
       if (prior) { if (prior.requestHash !== requestHash) throw fail('请求编号已用于不同内容', 409); return publicOrder(prior, actor); }
@@ -130,7 +140,7 @@ export class ServiceMarket {
       const quote = publicService(service, null); delete quote.mine;
       const o = { id: randomUUID(), buyer: actor.owner, seller: service.owner, tokenId: actor.tokenId || null, requestedBy: actor.agent ? actor.name : 'user',
         requestKey, requestHash, serviceId: service.id, quote, sellerContact: '', buyerContact: '', quantity: canonical.quantity, totalCents: service.priceCents * canonical.quantity,
-        requirements: canonical.requirements, acceptance: canonical.acceptance, context: canonical.context, status: 'proposed', revision: 1, delivery: null, deliveryVersion: 0,
+        requirements: canonical.requirements, acceptance: canonical.acceptance, criteria: canonical.criteria, context: canonical.context, status: 'proposed', revision: 1, delivery: null, deliveryVersion: 0,
         settlement: { method: 'external', buyerReportedPaid: false, sellerReportedReceived: false }, history: [{ action: 'propose', by: actor.agent ? 'agent' : 'buyer', at: Date.now() }], createdAt: Date.now(), updatedAt: Date.now(), eventSynced: false };
       s.orders.push(o); return publicOrder(o, actor);
     }, true);
@@ -151,18 +161,13 @@ export class ServiceMarket {
   }
   /**
    * 钱包担保订单的结算待办：已完成的要放款给卖方、取消/拒绝的要退款给买方。
-   * 交付后买方 7 天不验收，自动算验收完成（卖方的钱不会被一直卡住）。
+   * 顺带处理到期的订单（规则见 market-terms.mjs 的 sweep），任何一方都不能把钱无限期卡住。
    */
   escrowDue(now = Date.now()) {
     return this.tx(s => {
       let changed = false;
-      for (const o of s.orders) {
-        if (o.settlement?.method !== 'wallet' || o.settlement.escrowSettled) continue;
-        if (o.status === 'delivered' && now - o.updatedAt > 7 * 86400000) {
-          o.status = 'completed'; o.revision++; o.updatedAt = now; changed = true;
-          o.history.push({ action: 'complete', by: 'system', at: now, note: '交付后 7 天买方未验收，自动完成' });
-        }
-      }
+      // 到期自动处理：不接单→取消退款；逾期不交付→取消退款；交付后不验收→自动验收放款
+      for (const o of s.orders) if (!['completed', 'cancelled', 'rejected'].includes(o.status) && sweep(o, now)) changed = true;
       return { changed, due: s.orders.filter(o => o.settlement?.method === 'wallet' && !o.settlement.escrowSettled && ['completed', 'cancelled', 'rejected'].includes(o.status))
         .map(o => ({ id: o.id, ref: o.settlement.escrowRef, outcome: o.status === 'completed' ? 'release' : 'refund', seller: o.seller,
           sellerProjectId: (o.sellerTokenId ? s.tokens.find(t => t.id === o.sellerTokenId)?.context?.projectId : null) || null })) };
@@ -188,7 +193,7 @@ export class ServiceMarket {
       if (o.revision !== input.revision) throw fail('订单已变化，请刷新', 409);
       const buyer = o.buyer === actor.owner, a = input.action;
       const requireState = (side, states) => { if ((side === 'buyer') !== buyer || !states.includes(o.status)) throw fail('当前身份或订单状态不允许此操作', 409); };
-      let note = '';
+      let note = '', failed = null;
       if (a === 'confirm') {
         requireState('buyer', ['proposed']);
         if (input.confirmed !== true) throw fail('请确认报价及要共享给服务方的需求');
@@ -199,23 +204,33 @@ export class ServiceMarket {
         if (opts.escrowRef) o.settlement = { method: 'wallet', escrowRef: opts.escrowRef, escrowSettled: false };
         o.sellerTokenId = service.tokenId || null;
         o.buyerContact = text(input.contact || '', 300, !actor.agent); o.sharedAt = Date.now(); o.sellerContact = service.contact; o.status = 'requested';
-      } else if (a === 'accept') { requireState('seller', ['requested']); o.status = 'accepted'; }
+      } else if (a === 'accept') { requireState('seller', ['requested']); o.status = 'accepted'; o.acceptedAt = Date.now(); o.dueAt = o.acceptedAt + Math.max(1, o.quote.deliveryDays || 1) * DAY; }
       else if (a === 'reject') { requireState('seller', ['requested']); note = text(input.note, 1200); o.status = 'rejected'; }
       else if (a === 'cancel') {
         if (!['proposed', 'requested', 'accepted', 'delivered'].includes(o.status)) throw fail('订单不能取消', 409);
         // 钱包担保的订单：卖方接单后，买方不能单方面取消把钱拿回去；有争议走验收 / 返工或联系平台
-        if (o.settlement?.method === 'wallet' && buyer && !['proposed', 'requested'].includes(o.status)) throw fail('服务方已接单，钱包担保订单不能由买方取消；请验收或要求返工，有争议联系平台', 409);
+        // 例外：超过约定交期还没交付，买方可以取消拿回钱
+        if (o.settlement?.method === 'wallet' && buyer && !['proposed', 'requested'].includes(o.status) && !(o.status === 'accepted' && deadlines(o).overdue)) throw fail('服务方已接单且未逾期，钱包担保订单不能由买方取消；请验收或要求返工，有争议联系平台', 409);
         note = text(input.note, 1200); o.status = 'cancelled'; // Cancellation is never a refund claim.
-      } else if (a === 'deliver') { requireState('seller', ['accepted']); o.delivery = receipt(input); o.deliveryVersion++; o.eventSynced = false; o.status = 'delivered'; }
-      else if (a === 'rework') { requireState('buyer', ['delivered']); note = text(input.note, 1200); o.status = 'accepted'; }
-      else if (a === 'complete') { requireState('buyer', ['delivered']); note = text(input.note, 1200); o.status = 'completed'; }
+      } else if (a === 'deliver') {
+        requireState('seller', ['accepted']);
+        const checks = parseChecks(input.checks, criteriaOf(o));
+        o.delivery = { ...receipt(input), ...(checks ? { checks } : {}) }; o.deliveryVersion++; o.eventSynced = false; o.deliveredAt = Date.now(); o.status = 'delivered';
+      } else if (a === 'rework') {
+        requireState('buyer', ['delivered']);
+        if (reworkCount(o) >= MAX_REWORKS) throw fail(`已经返工 ${MAX_REWORKS} 次，不能再要求返工；请验收，或联系平台处理争议`, 409);
+        failed = parseFailed(input.failed, criteriaOf(o));
+        note = text(input.note, 1200); o.status = 'accepted';
+        o.dueAt = Math.max(dueAt(o) || 0, Date.now() + REWORK_DAYS * DAY);
+      }
+      else if (a === 'complete') { requireState('buyer', ['delivered']); note = typeof input.note === 'string' && input.note.trim() ? text(input.note, 1200) : ''; o.status = 'completed'; }
       else if ((a === 'report_paid' || a === 'confirm_received') && o.settlement?.method === 'wallet') throw fail('这单用 AI 钱包担保付款，验收后自动结算，不需要线下确认', 409);
       else if (a === 'report_paid') { requireState('buyer', ['accepted', 'delivered', 'completed']); o.settlement.buyerReportedPaid = true; }
       else if (a === 'confirm_received') { requireState('seller', ['accepted', 'delivered', 'completed']); o.settlement.sellerReportedReceived = true; }
       else throw fail('未知订单操作');
       if (o.history.length >= 100) throw fail('订单记录过多，请联系管理员');
       o.revision++; o.updatedAt = Date.now();
-      o.history.push({ action: a, by: buyer ? 'buyer' : 'seller', at: o.updatedAt, ...(note ? { note } : {}), ...(a === 'deliver' ? { delivery: o.delivery } : {}) });
+      o.history.push({ action: a, by: buyer ? 'buyer' : 'seller', at: o.updatedAt, ...(note ? { note } : {}), ...(failed ? { failed } : {}), ...(a === 'deliver' ? { delivery: o.delivery } : {}) });
       return publicOrder(o, actor);
     }, true);
   }

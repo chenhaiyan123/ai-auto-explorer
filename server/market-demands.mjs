@@ -1,4 +1,5 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { DAY, parseCriteria, criteriaText } from './market-terms.mjs';
 const fail = (s, status = 400) => Object.assign(new Error(s), { status });
 const text = (s, max) => { if (typeof s !== 'string' || !s.trim() || s.length > max) throw fail('需求字段为空或过长'); return s.trim(); };
 export const permissions = ['demand_publish', 'demand_respond', 'service_publish', 'order_execute', 'order_commit'];
@@ -16,16 +17,18 @@ export function commitBudget(s, actor, cents) {
   if (cents > t.maxOrderCents || (t.committedCents || 0) + cents > t.totalBudgetCents) throw fail('超出 Agent 授权的订单报价额度', 409);
   t.committedCents = (t.committedCents || 0) + cents;
 }
-export function demandView(d, actor) {
+/** recordOf：可选，给需求发布者看每个方案背后服务方的履约记录 */
+export function demandView(d, actor, recordOf) {
   const mine = d.owner === actor.owner && (!actor.agent || d.tokenId === actor.tokenId);
   const { owner, tokenId, context, requestKey, requestHash, bids, ...safe } = d;
   return { ...safe, mine, context: mine ? context : null, bidCount: bids.length,
-    bids: bids.filter(b => mine || (b.owner === actor.owner && (!actor.agent || b.tokenId === actor.tokenId))).map(({ owner, tokenId, contact, ...b }) => ({ ...b, mine: owner === actor.owner && (!actor.agent || tokenId === actor.tokenId) })) };
+    bids: bids.filter(b => mine || (b.owner === actor.owner && (!actor.agent || b.tokenId === actor.tokenId))).map(({ owner, tokenId, contact, ...b }) => ({ ...b, mine: owner === actor.owner && (!actor.agent || tokenId === actor.tokenId), ...(mine && recordOf ? { record: recordOf(owner) } : {}) })) };
 }
 export function publishDemand(s, actor, input) {
   permitted(s, actor, 'demand_publish');
   if (input.confirmed !== true) throw fail('请确认需求内容可公开，不包含项目私密资料');
-  const value = { title: text(input.title, 100), requirements: text(input.requirements, 5000), acceptance: text(input.acceptance, 1500), budgetCents: moneyLimit(input.budgetCents), deadline: Number(input.deadline), context: actor.agent ? actor.context : input.context || null };
+  const criteria = parseCriteria(input);
+  const value = { title: text(input.title, 100), requirements: text(input.requirements, 5000), acceptance: criteriaText(criteria), criteria, budgetCents: moneyLimit(input.budgetCents), deadline: Number(input.deadline), context: actor.agent ? actor.context : input.context || null };
   if (value.context && !['projectId','branchId','scopeId'].every(k => typeof value.context[k] === 'string' && value.context[k].trim() && value.context[k].length <= 160)) throw fail('项目范围无效');
   if (!Number.isFinite(value.deadline) || value.deadline <= Date.now() || value.deadline > Date.now() + 365 * 86400000) throw fail('截止时间应在未来一年内');
   const requestKey = `${actor.owner}:${actor.tokenId || 'human'}:${text(input.requestId, 100)}`, requestHash = createHash('sha256').update(JSON.stringify(value)).digest('hex');
@@ -64,7 +67,7 @@ export function demandAction(s, actor, id, input, opts = {}) {
   const at = Date.now();
   const o = { id: randomUUID(), revision: 1, buyer: d.owner, seller: b.owner, tokenId: d.tokenId, sellerTokenId: b.tokenId, requestedBy: d.requestedBy, demandId: d.id, serviceId: null,
     quote: { title: d.title, providerName: b.providerName, description: b.proposal, deliverables: d.acceptance, limits: '以接单方案及验收标准为准', deliveryDays: b.deliveryDays, priceCents: b.priceCents, unit: '任务', currency: 'CNY' },
-    buyerContact, sellerContact: b.contact || '', quantity: 1, totalCents: b.priceCents, requirements: d.requirements, acceptance: d.acceptance, context: d.context, status: 'accepted', sharedAt: at,
+    buyerContact, sellerContact: b.contact || '', quantity: 1, totalCents: b.priceCents, requirements: d.requirements, acceptance: d.acceptance, criteria: d.criteria || [d.acceptance], context: d.context, status: 'accepted', sharedAt: at, acceptedAt: at, dueAt: at + b.deliveryDays * DAY,
     delivery: null, deliveryVersion: 0, eventSynced: false, settlement: opts.escrowRef ? { method: 'wallet', escrowRef: opts.escrowRef, escrowSettled: false } : { method: 'external', buyerReportedPaid: false, sellerReportedReceived: false },
     history: [{ action: 'award', by: actor.agent ? 'agent' : 'buyer', at }], createdAt: at, updatedAt: at };
   s.orders.push(o); d.status = 'awarded'; d.orderId = o.id; d.revision++; return demandView(d, actor);

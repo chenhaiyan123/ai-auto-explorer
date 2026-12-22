@@ -20,7 +20,7 @@ const button = 'rounded-lg bg-slate-800 px-3 py-2 text-xs hover:bg-slate-700 dis
 const resultLabels = { running: '进行中', progress: '有新进展', waiting: '等待新依据', failed: '执行受阻', interrupted: '执行中断' };
 const kinds = { hypothesis: '假设', plan: '待执行计划', observation: '候选观察', limitation: '证据局限' };
 
-export default function ProjectLifePanel({ project, scopeId, teams, onFacts, browserBusy, onPage, onNote, onSaveSuccess, onCloudState, openActivation }: { project: Project; onSaveSuccess?: (text: string) => void; /** 云端长期关注的状态（给顶部「长期关注」卡用，开着云端时浏览器里就不再自己醒） */ onCloudState?: (s: { enabled: boolean; nextCheckAt?: number; lastSummary?: string; lastAt?: number }) => void; /** 变化一次就展开「开启长期关注」并滚过去 */ openActivation?: number; scopeId: string; teams: ReturnType<typeof useInquiryTeams>; onFacts: () => void; browserBusy?: boolean; onPage?: (page: ProjectPage, scopeId?: string) => void; onNote?: (id: string) => void }) {
+export default function ProjectLifePanel({ project, scopeId, teams, onFacts, browserBusy, onPage, onNote, onSaveSuccess, onCloudState, onActivity, openActivation }: { project: Project; onSaveSuccess?: (text: string) => void; /** 云端长期关注的状态（给顶部「长期关注」卡用，开着云端时浏览器里就不再自己醒） */ onActivity?: (value: { state?: Awakening; connected: boolean }) => void; onCloudState?: (s: { enabled: boolean; nextCheckAt?: number; lastSummary?: string; lastAt?: number }) => void; /** 变化一次就展开「开启长期关注」并滚过去 */ openActivation?: number; scopeId: string; teams: ReturnType<typeof useInquiryTeams>; onFacts: () => void; browserBusy?: boolean; onPage?: (page: ProjectPage, scopeId?: string) => void; onNote?: (id: string) => void }) {
   const { t } = useLanguage();
   const heartbeatPanel = useRef<HTMLDetailsElement>(null);
   const runsPanel = useRef<HTMLDetailsElement>(null);
@@ -38,6 +38,7 @@ export default function ProjectLifePanel({ project, scopeId, teams, onFacts, bro
   const [clue, setClue] = useState(''); const [source, setSource] = useState('');
   const [model, setModel] = useState({ role: 'default', provider: 'openai-compatible', baseUrl: 'https://api.deepseek.com', model: '', apiKey: '' });
   const state = reply?.state || undefined;
+  useEffect(() => { onActivity?.({ state, connected }); }, [state, connected, onActivity]);
   const activationRef = useRef<HTMLDetailsElement>(null);
   useEffect(() => {
     if (!onCloudState || scopeId !== 'root') return;

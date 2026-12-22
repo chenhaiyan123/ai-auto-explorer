@@ -64,6 +64,24 @@ test('联网搜索：千问走 DashScope 原生接口，返回来源，按实际
   assert.equal(cat.balances.qwen.spent, 3050 + SEARCH_FEE_TOKENS);
   assert.equal(cat.balances.qwen.held, 0);
 });
+test('千问 3.7 Plus 联网使用多模态接口，合并文本块并保留可核对的来源和计费', async t => {
+  const f = await fixture(t); await fundQwen(f);
+  await f.req('/admin/shared/models', 'PUT', { ...qwen, model: 'qwen3.7-plus' }, 'admin');
+  const answer = structuredClone(native);
+  answer.output.choices[0].message.content = [{ text: '{"items":' }, { text: '[]}' }];
+  f.setResponse(answer);
+  const messages = [{ role: 'system', content: '只输出 JSON' }, { role: 'user', content: '请联网核对' }];
+  const r = await f.req('/shared/chat', 'POST', { requestId: randomUUID(), modelId: 'qwen', webSearch: true, messages });
+  assert.equal(r.status, 200);
+  assert.equal(r.body.content, '{"items":[]}');
+  assert.equal(r.body.sources[0].url, 'https://news.example.cn/a');
+  const sent = f.requests.at(-1);
+  assert.equal(sent.url, 'https://dashscope.aliyuncs.com/api/v1/services/aigc/multimodal-generation/generation');
+  const payload = JSON.parse(sent.options.body);
+  assert.deepEqual(payload.input.messages, messages.map(m => ({ role: m.role, content: [{ text: m.content }] })));
+  assert.deepEqual(payload.parameters.search_options, { enable_source: true, forced_search: true });
+  assert.equal((await f.req('/shared/catalog')).body.balances.qwen.spent, 3050 + SEARCH_FEE_TOKENS);
+});
 test('联网搜索只允许千问模型；其它模型直接拒绝且不发请求', async t => {
   const f = await fixture(t); await fund(f, 100000);
   const r = await f.req('/shared/chat', 'POST', { ...chat(), webSearch: true });

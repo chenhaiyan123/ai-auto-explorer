@@ -643,6 +643,15 @@ export interface ResearchProgress {
 // ========== 意图分析类型 ==========
 export type ExplorationMode = 'research' | 'build';
 
+/** Domain lens used to render one question's exploration world. */
+export type ExplorationWorldDomain = 'general' | 'physics' | 'business' | 'biology' | 'society';
+export interface ExplorationWorldSettings {
+  /** In auto mode keep the last manual choice available without forcing it. */
+  mode?: 'auto' | 'manual';
+  domain: ExplorationWorldDomain;
+  updatedAt: number;
+}
+
 export interface IntentAnalysis {
   mode: ExplorationMode;
   confidence: number;
@@ -682,6 +691,8 @@ export interface Project {
   metaProblem: string;
   /** 每篇问题的团队、探究轮次和事实看板；root 表示项目核心问题。 */
   inquiries?: Record<string, import('./services/inquiry').InquiryWorkspace>;
+  /** 每个问题范围独立的探索世界视图配置；key 为 root 或问题节点 ID。 */
+  explorationWorlds?: Record<string, ExplorationWorldSettings>;
   /** 项目内的探索阶段树：完整快照及并存的探索分支。 */
   worktree?: import('./services/projectWorktree').ProjectWorktree;
   nodes: ProblemNode[];

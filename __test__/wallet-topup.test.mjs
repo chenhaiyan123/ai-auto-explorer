@@ -270,7 +270,7 @@ test('项目钱包：AI 下单从买方项目钱包担保、退款退回项目�
   const sellerPm = (await f.req('/market/tokens', 'POST', { name: '卖方 AI', context: { projectId: 'sell', branchId: 'main', scopeId: 'root' }, permissions: ['service_publish', 'order_execute', 'demand_respond'], maxOrderCents: 0, totalBudgetCents: 0 }, 'other')).body.token;
   const svc = (await f.req('/market/services', 'PUT', { ...listing, title: 'AI 调研 · 宠物食品', revision: 0 }, sellerPm));
   assert.equal(svc.status, 200, JSON.stringify(svc.body));
-  o = (await f.req('/market/requests', 'POST', { requestId: randomUUID(), serviceId: svc.body.id, revision: svc.body.revision, quantity: 1, requirements: '调研', acceptance: '报告' })).body;
+  o = (await f.req('/market/requests', 'POST', { requestId: randomUUID(), serviceId: svc.body.id, revision: svc.body.revision, quantity: 1, requirements: '调研', acceptance: '一份宠物食品市场调研报告' })).body;
   o = (await m.act(o, 'user', { action: 'confirm', confirmed: true, pay: 'wallet', contact: 'c' })).body;
   o = (await m.act(o, sellerPm, { action: 'accept' })).body;
   o = (await m.act(o, sellerPm, deliver)).body;

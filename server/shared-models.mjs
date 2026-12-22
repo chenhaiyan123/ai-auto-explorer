@@ -34,7 +34,7 @@ function reservationOf(s, body, messages) {
 }
 function checkFunding(s, owner, body, messages) {
   const { settings, maxTokens, reserved } = reservationOf(s, body, messages);
-  if (s.calls.length >= 10000) throw fail('用量记录已达首版上限，请由运维归档');
+  if (s.calls.length >= 1000000) throw fail('共享模型用量记录已达 100 万条上限，请由运维归档');
   // Uncertain calls keep their reservation in held; only the remaining available balance can fund new work.
   // Never retry the original request or freeze the entire account because a response was lost.
   const available = wallet(s, owner, body.modelId)?.available || 0;

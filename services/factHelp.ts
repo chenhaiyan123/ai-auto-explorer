@@ -78,7 +78,8 @@ export const demandDraftFromSeek = (seek: HelpSeek) => seek.task ? ({
     `要做的事：${seek.claim.trim()}`,
     seek.question ? `属于哪一步：${seek.question.trim()}` : '',
   ].filter(Boolean).join('\n').slice(0, 5000),
-  acceptance: '交付做完的结果：原始数据、记录、照片或链接，说明怎么做的、在什么条件下做的；做不到的部分说明原因。',
+  // 逐条写，服务端按行拆成验收清单
+  acceptance: '1. 交付做完的结果：原始数据、记录、照片或链接\n2. 说明怎么做的、在什么条件下做的\n3. 做不到的部分逐条说明原因',
 }) : ({
   title: clip(`验证：${seek.claim.replace(/\s+/g, ' ').trim()}`, 100),
   requirements: [
@@ -88,5 +89,5 @@ export const demandDraftFromSeek = (seek: HelpSeek) => seek.task ? ({
     seek.source ? `目前的线索 / 来源：${seek.source.trim()}` : '',
     seek.question ? `背景问题：${seek.question.trim()}` : '',
   ].filter(Boolean).join('\n').slice(0, 5000),
-  acceptance: '给出可核对的证据：原始数据、实验或测量记录、文献出处（含链接或页码）及适用条件；并明确结论是「支持 / 反对 / 无法判断」，说明理由。',
+  acceptance: '1. 给出可核对的证据：原始数据、实验或测量记录，或文献出处（含链接或页码）\n2. 写明证据的适用条件\n3. 明确结论是「支持 / 反对 / 无法判断」，并说明理由',
 });

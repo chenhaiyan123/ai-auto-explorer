@@ -255,7 +255,7 @@ test('market is public across accounts: other users and logged-out visitors see 
   const svc = { revision: 0, title: '家长电话访谈', providerName: '小王调研', category: 'human', description: '电话访谈', inputs: '提纲', deliverables: '记录', limits: '不保证结论', location: '线上', contact: 'secret@example.test', unit: '次', priceCents: 2000, deliveryDays: 3, published: true, confirmed: true };
   assert.equal((await call('a@example.test', '/market/services', 'PUT', svc)).status, 200);
   assert.equal((await call('a@example.test', '/market/services', 'PUT', { ...svc, title: '没上架的', published: false })).status, 200);
-  const d = await call('b@example.test', '/market/demands', 'POST', { requestId: randomUUID(), title: '整理 10 家机构续费做法', requirements: '用公开资料', acceptance: '对比表', budgetCents: 1000, deadline: Date.now() + 7 * 864e5, confirmed: true, contact: 'b-secret@example.test' });
+  const d = await call('b@example.test', '/market/demands', 'POST', { requestId: randomUUID(), title: '整理 10 家机构续费做法', requirements: '用公开资料', acceptance: '10 家机构的续费做法对比表，含来源链接', budgetCents: 1000, deadline: Date.now() + 7 * 864e5, confirmed: true, contact: 'b-secret@example.test' });
   assert.equal(d.status, 200, JSON.stringify(d.body));
   const bid = await call('a@example.test', `/market/demands/${d.body.id}/respond`, 'POST', { proposal: '我来整理对比表，三天交付', priceCents: 800, deliveryDays: 3, confirmed: true, contact: 'a-secret@example.test', providerName: '小王调研' }); assert.equal(bid.status, 200, JSON.stringify(bid.body));
 

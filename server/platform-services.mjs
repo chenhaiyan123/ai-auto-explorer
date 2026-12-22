@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { OneKeyMcp, mcpUrlProblem, mcpIdOf, schemaBrief, checkArgs } from './onekey-mcp.mjs';
 
 /**
  * 平台直连服务：平台用自己的账号调第三方，AI 和用户按次从 AI 钱包付费。
@@ -62,12 +63,17 @@ function umamiFromSnapshot(days) {
     devices: S.devices.map(([name, visitors]) => ({ name, visitors })),
     referrers: S.referrers.map(([name, visitors]) => ({ name, visitors })) };
 }
+/** 阿里云 One Key MCP：管理员加的服务（最多 20 个），每个单独定价 */
+const MCP_MAX = 20;
+const mcpPublic = (x, full) => ({ id: x.id, label: x.label, hint: x.hint || '', cents: x.cents, enabled: !!x.enabled, toolCount: (x.tools || []).length, checkedAt: x.checkedAt || 0,
+  ...(full ? { url: x.url, tools: (x.tools || []).map(t => t.name), error: x.error || '' } : { tools: (x.tools || []).map(t => ({ name: t.name, description: t.description.slice(0, 200), params: schemaBrief(t.inputSchema) })) }) });
 const QTYPES = { single: '单选', multi: '多选', text: '简答题', scale: '量表题', nps: 'NPS量表' };
 
 export class PlatformServices {
   /** opts.dashscopeKey：没单独填语音密钥时，借用平台已开通的通义千问（百炼）Key；opts.audioDir：录音临时存放处 */
   constructor(storage, billing, fetchImpl = fetch, env = {}, opts = {}) {
     this.storage = storage; this.billing = billing; this.fetch = fetchImpl; this.env = env; this.queue = Promise.resolve(); this.opts = opts;
+    this.mcp = new OneKeyMcp(fetchImpl, async () => { await this.refreshDsKey(); return this.tx(s => this.keys(s).mcpKey, false); });
   }
   tx(fn, write = true) {
     const next = this.queue.catch(() => {}).then(async () => {
@@ -78,7 +84,7 @@ export class PlatformServices {
     });
     this.queue = next; return next;
   }
-  keys(s) { return { wjxKey: s.config.wjxKey || this.env.WJX_API_KEY || '', tycKey: s.config.tycKey || this.env.TYC_AUTHORIZATION || '', asrKey: s.config.asrKey || this.env.DASHSCOPE_API_KEY || this.dsKey || '', amapKey: s.config.amapKey || this.env.AMAP_KEY || '' }; }
+  keys(s) { return { wjxKey: s.config.wjxKey || this.env.WJX_API_KEY || '', tycKey: s.config.tycKey || this.env.TYC_AUTHORIZATION || '', asrKey: s.config.asrKey || this.env.DASHSCOPE_API_KEY || this.dsKey || '', amapKey: s.config.amapKey || this.env.AMAP_KEY || '', mcpKey: s.config.mcpKey || s.config.asrKey || this.env.DASHSCOPE_API_KEY || this.dsKey || '' }; }
   async refreshDsKey() { try { this.dsKey = (await this.opts.dashscopeKey?.()) || ''; } catch { this.dsKey = ''; } }
   prices(s) { return { ...DEFAULT_PRICES, ...(s.config.prices || {}) }; }
 
@@ -87,7 +93,8 @@ export class PlatformServices {
     await this.refreshDsKey();
     return this.tx(s => {
       const k = this.keys(s), p = this.prices(s);
-      return { services: Object.entries(SERVICES).map(([sid, x]) => ({ id: sid, label: x.label, ready: !x.needs || !!k[x.needs] })), prices: p, dailyCapCents: DAILY_CAP_CENTS };
+      const mcp = k.mcpKey ? (s.config.mcp || []).filter(x => x.enabled && (x.tools || []).length).map(x => mcpPublic(x, false)) : [];
+      return { services: Object.entries(SERVICES).map(([sid, x]) => ({ id: sid, label: x.label, ready: !x.needs || !!k[x.needs] })), prices: p, dailyCapCents: DAILY_CAP_CENTS, mcp };
     }, false);
   }
   /** 管理员：填密钥、改价格（密钥只写不读） */
@@ -100,19 +107,37 @@ export class PlatformServices {
       if (typeof body.amapKey === 'string') s.config.amapKey = body.amapKey.trim().slice(0, 200);
       if (typeof body.umamiKey === 'string') { s.config.umamiKey = body.umamiKey.trim().slice(0, 300); this.umamiCache = null; }
       if (typeof body.umamiSite === 'string' && /^[0-9a-f-]{36}$/.test(body.umamiSite.trim())) { s.config.umamiSite = body.umamiSite.trim(); this.umamiCache = null; }
+      if (typeof body.mcpKey === 'string') s.config.mcpKey = body.mcpKey.trim().slice(0, 500);
+      if (Array.isArray(body.mcp)) {
+        const old = new Map((s.config.mcp || []).map(x => [x.id, x]));
+        const next = [];
+        for (const raw of body.mcp.slice(0, MCP_MAX)) {
+          const url = String(raw?.url || '').trim();
+          const bad = mcpUrlProblem(url); if (bad) throw fail(`「${clean(raw?.label, 40) || url.slice(0, 60)}」：${bad}`);
+          const sid = mcpIdOf(url);
+          if (!sid || next.some(x => x.id === sid)) continue;
+          const cents = Number(raw?.cents);
+          if (!Number.isSafeInteger(cents) || cents < 0 || cents > 10000) throw fail('MCP 单价要在 ¥0–100 之间');
+          const prev = old.get(sid);
+          next.push({ id: sid, url, label: clean(raw?.label, 40) || sid, hint: clean(raw?.hint, 120), cents, enabled: !!raw?.enabled,
+            tools: prev?.url === url ? prev.tools || [] : [], checkedAt: prev?.url === url ? prev.checkedAt || 0 : 0, error: prev?.url === url ? prev.error || '' : '' });
+        }
+        s.config.mcp = next;
+      }
       if (body.prices && typeof body.prices === 'object') {
         s.config.prices = { ...(s.config.prices || {}) };
         for (const [k, v] of Object.entries(body.prices)) if (k in DEFAULT_PRICES && Number.isSafeInteger(v) && v >= 0 && v <= 100000) s.config.prices[k] = v;
       }
       const k = this.keys(s);
-      return { wjx: !!k.wjxKey, tyc: !!k.tycKey, asr: !!k.asrKey, asrOwn: !!s.config.asrKey, amap: !!k.amapKey, umami: !!(s.config.umamiKey || this.env.UMAMI_API_KEY), umamiSite: s.config.umamiSite || this.env.UMAMI_WEBSITE_ID || DEFAULT_UMAMI_SITE, prices: this.prices(s) };
+      return { wjx: !!k.wjxKey, tyc: !!k.tycKey, asr: !!k.asrKey, asrOwn: !!s.config.asrKey, amap: !!k.amapKey, umami: !!(s.config.umamiKey || this.env.UMAMI_API_KEY), umamiSite: s.config.umamiSite || this.env.UMAMI_WEBSITE_ID || DEFAULT_UMAMI_SITE, prices: this.prices(s),
+        mcpKey: !!k.mcpKey, mcpKeyOwn: !!s.config.mcpKey, mcp: (s.config.mcp || []).map(x => mcpPublic(x, true)) };
     });
   }
 
   /** 扣钱 → 调用 → 失败退回。ref 幂等。 */
   async charged(owner, kind, ref, note, run, projectId) {
     const cents = await this.tx(s => {
-      const c = this.prices(s)[kind] || 0;
+      const c = kind.startsWith('mcp_') ? (s.config.mcp || []).find(x => `mcp_${x.id}` === kind)?.cents || 0 : this.prices(s)[kind] || 0;
       const today = day(Date.now());
       const used = s.spend[owner]?.day === today ? s.spend[owner].cents : 0;
       if (c && used + c > DAILY_CAP_CENTS) throw fail(`今天平台服务已花 ¥${(used / 100).toFixed(2)}，到了每天 ¥${DAILY_CAP_CENTS / 100} 的上限，明天再继续`, 429);
@@ -128,6 +153,37 @@ export class PlatformServices {
       }
       throw e;
     }
+  }
+
+  // ===== 阿里云 One Key MCP：管理员检测工具列表；AI 按次调用 =====
+  /** 管理员点「检测」：连上去拿工具列表，存进配置（AI 只能调列表里的工具） */
+  async mcpProbe(input) {
+    const sid = String(input?.id || '');
+    const srv = await this.tx(s => (s.config.mcp || []).find(x => x.id === sid), false);
+    if (!srv) throw fail('先保存这个 MCP 服务，再检测', 404);
+    let tools = [], error = '';
+    try { tools = await this.mcp.listTools(srv.url); if (!tools.length) error = '连上了，但这个服务没有提供工具'; }
+    catch (e) { error = e.message; }
+    return this.tx(s => {
+      const x = (s.config.mcp || []).find(y => y.id === sid && y.url === srv.url);
+      if (!x) throw fail('配置刚被改过，请刷新再试', 409);
+      x.checkedAt = Date.now(); x.error = error;
+      if (tools.length) x.tools = tools;
+      return mcpPublic(x, true);
+    });
+  }
+  /** AI / 用户调一个 MCP 工具：按这个服务的单价先扣钱包，失败退回 */
+  async mcpCall(owner, input) {
+    const sid = String(input?.server || ''), name = String(input?.tool || '');
+    const srv = await this.tx(s => (this.keys(s).mcpKey ? (s.config.mcp || []).find(x => x.id === sid && x.enabled) : null), false);
+    if (!srv) throw fail('这个 MCP 服务没开通', 503);
+    const tool = (srv.tools || []).find(t => t.name === name);
+    if (!tool) throw fail(`「${srv.label}」没有 ${name.slice(0, 60)} 这个工具`);
+    const args = checkArgs(input.args, tool.inputSchema);
+    return this.charged(owner, `mcp_${srv.id}`, input.requestId || id(), `${srv.label}：${tool.name}`, async () => ({
+      server: srv.id, label: srv.label, tool: tool.name, args, result: await this.mcp.callTool(srv.url, tool.name, args),
+      note: `数据来自阿里云 One Key MCP 上的「${srv.label}」，以服务商返回为准；金融类数据只作行业研究参考，不构成投资建议。`,
+    }), clean(input.projectId, 120));
   }
 
   // ===== 学术文献（免费）：真论文，减少 AI 编造引用 =====

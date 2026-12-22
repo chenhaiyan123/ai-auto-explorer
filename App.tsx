@@ -2440,7 +2440,7 @@ ${plan.lead.duty}
       if (a.type === 'none') { noteAuto('think', `「${node.title}」暂时不需要去现实里验证：${a.why}`, node.id, pid); return `判断现在还不用去现实里验证：${a.why}`; }
       const cost = actionCost(a, cat.prices);
       const auto = isRunningAutonomously(proj) && cost <= (proj.charter?.autoBuyCNY || 0) * 100 && budgetLeftCNY(proj, modelPricesRef.current) * 100 >= cost;
-      const what = a.type === 'survey' ? `问卷「${a.title}」（${a.questions.length} 题，目标回收 ${a.target} 份）` : a.type === 'page' ? `预售页「${a.headline}」` : a.type === 'poi' ? `${a.city}${a.around ? ` ${a.around}周边` : ''}「${a.keyword}」的门店统计` : a.type === 'stats' ? `宏观数据查询（${a.indicators.map(c => STAT_INDICATORS[c] || c).join('、')}）` : `「${a.keyword}」的企业信息查询`;
+      const what = a.type === 'survey' ? `问卷「${a.title}」（${a.questions.length} 题，目标回收 ${a.target} 份）` : a.type === 'page' ? `预售页「${a.headline}」` : a.type === 'poi' ? `${a.city}${a.around ? ` ${a.around}周边` : ''}「${a.keyword}」的门店统计` : a.type === 'stats' ? `宏观数据查询（${a.indicators.map(c => STAT_INDICATORS[c] || c).join('、')}）` : a.type === 'mcp' ? a.label : `「${a.keyword}」的企业信息查询`;
       // 免费又只是查数据的（宏观数据）：直接查，不用问
       if (a.type === 'stats') { await executeReality(pid, node, a); return `已经查了${what}，结果记进了事实看板`; }
       if (auto) { await executeReality(pid, node, a); return `已经直接发出${what}（在自主运行的花钱权限内）`; }
@@ -2808,17 +2808,20 @@ ${plan.lead.duty}
   // 「先仿真、再探针」：仿真只回答「这个判断对哪个数最敏感」，
   // 探针再去把那一个数量出来。仿真本身**不产生任何证据**，节点状态一动不动。
   const [simBusy, setSimBusy] = useState<string>('');
-  const handleDesignSim = useCallback(async (nodeId: string) => {
+  const handleDesignSim = useCallback(async (nodeId: string, openAsNote = true) => {
     const node = nodes.find(n => n.id === nodeId);
     if (!node || simBusy) return;
+    const epoch = workspaceEpochRef.current;
     setSimBusy(nodeId);
     try {
       const { spec, problems } = await designSimulation(node, currentProject?.metaProblem || currentProject?.name);
+      if (epoch !== workspaceEpochRef.current) return;
       if (!spec) {
         // 不吞错：模型编了不存在的变量、写了不合法的公式，都要如实说，
         // 宁可没有仿真，也不要一条算错的曲线——曲线比文字更容易被当真。
-        addNotification('warning', '🧪 这次没生成出来', problems.join('；') || '模型返回的仿真不合法');
-        return;
+        const error = problems.join('；') || '模型返回的仿真不合法';
+        addNotification('warning', '🧪 这次没生成出来', error);
+        return { error };
       }
       const id = uuidv4();
       const simNode: ProblemNode = {
@@ -2839,12 +2842,15 @@ ${plan.lead.duty}
         noteUpdatedAt: Date.now(),
       };
       setNodes(prev => [...prev, simNode]);
-      setSelectedNodeId(id);
+      if (openAsNote) setSelectedNodeId(id);
       markMilestone('funnel_tried_sim');
       trackEvent('sim_generated', { params: spec.params.length, steps: spec.steps });
       if (problems.length) addNotification('info', '🧪 仿真已生成（有部分内容被丢弃）', problems.join('；'));
+      return { id };
     } catch (e: any) {
-      addNotification('warning', '🧪 生成仿真失败', e?.message || String(e));
+      const error = e?.message || String(e);
+      addNotification('warning', '🧪 生成仿真失败', error);
+      return { error };
     } finally {
       setSimBusy('');
     }
@@ -4020,6 +4026,14 @@ ${plan.lead.duty}
     </div>
   );
 
+  const worldOpen = noteOpen && currentProject && activeProjectPage.page === 'world' && !selectedNode &&
+    !(projectOutline?.status === 'draft' && outlineEditing);
+  const panelTools = <div className="flex items-center gap-1 flex-shrink-0">
+    {worldOpen && <ChatLauncher compact />}
+    <button onClick={() => setNoteWidth(w => (w > 600 ? 560 : 820))} className="hidden md:block p-1.5 hover:bg-slate-700 rounded text-slate-400" title={ui("切换宽度")}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
+    <button onClick={() => setNoteOpen(false)} className="p-1.5 hover:bg-slate-700 rounded text-slate-400" title={ui("收起")}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 17 5-5-5-5M13 17l5-5-5-5"/></svg></button>
+  </div>;
+
   return (
     <div
       className="app-shell flex flex-col h-screen w-screen bg-slate-950 text-slate-200 overflow-hidden"
@@ -4156,14 +4170,16 @@ ${plan.lead.duty}
 
         {/* ===== 右侧：笔记 / 项目总览（看内容的地方；交互和决策都在中间的对话里） ===== */}
         {noteOpen && (
-          <div className="app-note-panel fixed inset-x-0 top-14 bottom-0 z-40 md:static md:z-0 h-full flex flex-col bg-slate-800 border-l border-slate-700/60 min-w-0 flex-shrink-0" style={{ width: isMobileWidth ? undefined : noteWidth }}>
-            <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-700/60 bg-slate-800/80 flex-shrink-0">
-              <div className="text-[11px] text-slate-500 min-w-0 truncate">{currentProject && selectedNode ? <button onClick={() => openProjectPage(currentProject.id, 'root', 'research')} className="hover:text-blue-300">{ui("← 回到项目总览")}</button> : <span className="text-slate-600">{currentProject?.name || ''}</span>}</div>
-              <div className="flex items-center gap-1 flex-shrink-0">
-                <button onClick={() => setNoteWidth(w => (w > 600 ? 560 : 820))} className="hidden md:block p-1.5 hover:bg-slate-700 rounded text-slate-400" title={ui("切换宽度")}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button>
-                <button onClick={() => setNoteOpen(false)} className="p-1.5 hover:bg-slate-700 rounded text-slate-400" title={ui("收起")}><svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="m6 17 5-5-5-5M13 17l5-5-5-5"/></svg></button>
-              </div>
-            </div>
+          <div className="app-note-panel fixed inset-x-0 top-14 bottom-0 z-40 md:static md:z-0 md:h-full flex flex-col bg-slate-800 border-l border-slate-700/60 min-w-0 flex-shrink-0" style={{ width: isMobileWidth ? undefined : noteWidth }}>
+            {!worldOpen && <div className="flex items-center justify-between gap-2 px-3 py-2 border-b border-slate-700/60 bg-slate-800/80 flex-shrink-0">
+              <div className="text-[11px] text-slate-500 min-w-0 truncate">{currentProject && selectedNode ?
+                <button onClick={() => activeProjectPage.page === 'world'
+                  ? openProjectPage(currentProject.id, activeProjectPage.scopeId, 'world')
+                  : openProjectPage(currentProject.id, 'root', 'research')} className="hover:text-blue-300">
+                  {activeProjectPage.page === 'world' ? ui("← 回到探索世界") : ui("← 回到项目总览")}
+                </button> : <span className="text-slate-600">{currentProject?.name || ''}</span>}</div>
+              {panelTools}
+            </div>}
           <div className="flex-1 flex flex-col min-h-0">
             {/* 点了对话流里的「我要改改」：右栏整个让给框架编辑器 */}
             {projectOutline?.status === 'draft' && outlineEditing ? (
@@ -4184,6 +4200,7 @@ ${plan.lead.duty}
               <NodeDetails node={selectedNode} variant="center" isFocused={focusedNodeId === selectedNodeId} isWide={isDetailsWide} onToggleWide={() => setIsDetailsWide(!isDetailsWide)} onClose={() => setSelectedNodeId(null)} onSendMessage={async (id, text) => { const node = nodes.find(n => n.id === id); if (!node) return; const updated = [...(node.chatHistory || []), { role: 'user', text } as ChatMessage]; updateNode(id, { chatHistory: updated }); const epoch = workspaceEpochRef.current; const resp = await chatWithNode(node, text, updated, questionFactContext(currentProject?.inquiries, node.id)); if (epoch !== workspaceEpochRef.current) return; updateNode(id, { chatHistory: [...updated, { role: 'model', text: resp } as ChatMessage] }); }} onUpdateNotes={(id, notes) => updateNode(id, { notes })} onUpdateNodeData={(id, updates) => updateNode(id, updates)} onAddChildNode={(parentId, title) => { const id = uuidv4(); const dir: ProblemNode = { id, title, status: NodeStatus.UNEXPLORED, confidence: 0, dependencies: [parentId], notes: '', chatHistory: [], agentResults: [], noteType: 'direction', fullNote: directionTemplate(title), noteUpdatedAt: Date.now() }; setNodes(prev => [...prev, dir]); setSelectedNodeId(id); }} allNodes={nodes} onNavigate={(id) => setSelectedNodeId(id)} onWikiLink={handleWikiLink} decisions={projectDecisions} onRecordDecision={(id) => openDecisionRecorder(id, 'manual')} onForkDecision={(id) => { const stage = currentProject?.worktree?.stages.find(s => s.decisionId === id); if (stage) openProjectPage(currentProject!.id, 'root', 'worktree'); else handleForkDecision(id); }} onMentionAgent={mentionAgentInChat} probes={projectProbes} onAddProbes={handleAddProbes} onUpdateProbe={handleUpdateProbe} onContradicted={handleContradicted} projectGoal={currentProject?.metaProblem || currentProject?.name} route={projectRoute} routeBusy={routeBusy} onPlanRoute={handlePlanRoute} onSettleAnchor={handleSettleAnchor} onSkipAnchor={handleSkipAnchor} onDesignAnchorProbes={handleDesignAnchorProbes} onDesignSim={handleDesignSim} simBusy={simBusy} onSimProbe={handleSimProbe} onWriteThis={handleWriteThis} isWriting={isLooping} onAppendToSummary={(text) => { if (!currentProjectId) return; setProjects(prev => prev.map(p => p.id === currentProjectId ? { ...p, summaryNote: (p.summaryNote || '') + text } : p)); }} />
             ) : currentProject ? (
               <ProjectWorkspace project={{ ...currentProject, nodes }} scopeId={activeProjectPage.scopeId} page={activeProjectPage.page} teams={inquiryTeams}
+                worldTools={worldOpen ? panelTools : undefined}
                 onPage={(page, scopeId = activeProjectPage.scopeId) => openProjectPage(currentProject.id, scopeId, page)} onNote={id => openNode(currentProject.id, id)}
                 routePanel={<RouteMap route={projectRoute} nodes={nodes} busy={routeBusy} onPlan={handlePlanRoute} onSettle={handleSettleAnchor} onSkip={handleSkipAnchor} onDesignProbes={handleDesignAnchorProbes} onNavigate={id => openNode(currentProject.id, id)} />}
                 onSaveSuccess={text => setProjects(prev => prev.map(p => p.id === currentProject.id ? { ...p, overviewSuccessCriteria: text } : p))}
@@ -4193,6 +4210,14 @@ ${plan.lead.duty}
                 pulsePanel={pulsePanel} memoryPanel={keyInfoPanel} walletPanel={walletPanel}
                 onCloudState={st => setCloudWatch(prev => (JSON.stringify(prev[currentProject.id]) === JSON.stringify(st) ? prev : { ...prev, [currentProject.id]: st }))}
                 openActivation={openActivation}
+                onWorldDomainChange={(choice, scopeId) => setProjects(prev => prev.map(p => {
+                  if (p.id !== currentProject.id) return p;
+                  const domain = choice === 'auto' ? p.explorationWorlds?.[scopeId]?.domain || 'general' : choice;
+                  return { ...p, explorationWorlds: { ...p.explorationWorlds, [scopeId]: {
+                    domain, mode: choice === 'auto' ? 'auto' : 'manual', updatedAt: Date.now(),
+                  } } };
+                }))}
+                onUpdateNodeData={updateNode} onDesignSim={id => handleDesignSim(id, false)} simBusy={simBusy} onSimProbe={handleSimProbe}
                 onSeekHelp={(fact, question) => { setMarketSeek(seekFromFact(fact, question, currentProject.id)); setShowServiceMarket(true); trackEvent('fact_seek_help'); addNotification('info', `🤝 去服务广场为「${fact.claim.slice(0, 24)}${fact.claim.length > 24 ? '…' : ''}」找人验证`, ''); }} />
             ) : (
               <div className="h-full flex flex-col items-center justify-center text-center px-8 gap-4">
@@ -4254,7 +4279,7 @@ ${plan.lead.duty}
 
       {/* 决策记录弹窗（手动 + 关键时机） */}
       {/* 客服入口：可拖动、可关闭（关掉后在设置里能找回） */}
-      <ChatLauncher />
+      {!worldOpen && <ChatLauncher />}
 
       {decisionDraft && (
         <DecisionRecordModal
