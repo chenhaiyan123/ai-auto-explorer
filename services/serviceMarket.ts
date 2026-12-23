@@ -1,5 +1,6 @@
 import { t } from './language';
 import { WAKE_API } from './wakeClient';
+import type { PhysicalStatus } from './physicalServices';
 export interface ServiceListing {
   id: string; revision: number; title: string; providerName: string; category: string; description: string;
   inputs: string; deliverables: string; limits: string; location: string; contact?: string; unit: string;
@@ -30,7 +31,7 @@ export interface ServiceOrder {
 }
 export interface ServiceDemand { id: string; revision: number; title: string; requirements: string; acceptance: string; criteria?: string[]; budgetCents: number; deadline: number; status: string; mine: boolean; requestedBy: string; bidCount: number; context: ServiceContext | null; orderId?: string; bids: { id: string; providerName: string; proposal: string; priceCents: number; deliveryDays: number; mine: boolean; record?: SellerRecord }[] }
 export interface ServiceToken { id: string; name: string; expiresAt: number; revoked: boolean; context: ServiceContext | null; permissions?: string[]; maxOrderCents?: number; totalBudgetCents?: number; committedCents?: number }
-export interface MarketState { myRecord?: { asSeller: SellerRecord; asBuyer: BuyerRecord } | null; /** 全站有几个服务方 / 几个在征集需求的人 */ stats?: { providers: number; requesters: number }; /** 没登录、只读浏览 */ anonymous?: boolean; walletSettlement?: boolean; settlement: 'external'; deviceControl: boolean; services: ServiceListing[]; orders: ServiceOrder[]; tokens: ServiceToken[]; demands?: ServiceDemand[] }
+export interface MarketState { physicalServices?: PhysicalStatus[]; myRecord?: { asSeller: SellerRecord; asBuyer: BuyerRecord } | null; /** 全站有几个服务方 / 几个在征集需求的人 */ stats?: { providers: number; requesters: number }; /** 没登录、只读浏览 */ anonymous?: boolean; walletSettlement?: boolean; settlement: 'external'; deviceControl: boolean; services: ServiceListing[]; orders: ServiceOrder[]; tokens: ServiceToken[]; demands?: ServiceDemand[] }
 export type MarketRequest = <T>(path: string, method?: string, body?: unknown) => Promise<T>;
 const env = (import.meta as ImportMeta & { env?: Record<string, string | boolean> }).env;
 /** 用某个令牌访问服务广场（AI 项目经理用自己的 Agent 令牌，权限和额度由后端按令牌卡死） */
@@ -56,7 +57,9 @@ export const marketRequest: MarketRequest = async (path, method = 'GET', body) =
 export const serviceCategories = () => [
   ['printing', t('打印、3D 打印与加工', 'Printing & fabrication')], ['sensing', t('传感与测量', 'Sensors & measurement')],
   ['compute', t('计算与数字服务', 'Compute & digital services')], ['lab', t('实验与检测', 'Lab & testing')],
-  ['human', t('人工执行', 'Human assistance')], ['other', t('其他设备服务', 'Other services')]
+  ['human', t('人工执行', 'Human assistance')], ['logistics', t('物流与配送', 'Logistics & delivery')],
+  ['robotics', t('工业机器人', 'Industrial robotics')], ['research', t('调研与数据采集', 'Research & data collection')],
+  ['other', t('其他设备服务', 'Other services')]
 ];
 export const orderLabel = (status: string) => ({ proposed: t('待你确认', 'Needs your approval'), requested: t('待服务方接单', 'Awaiting provider'), accepted: t('已接单', 'Accepted by provider'), delivered: t('待验收', 'Awaiting acceptance'), completed: t('已验收', 'Accepted'), rejected: t('已拒绝', 'Declined'), cancelled: t('已取消', 'Cancelled') }[status] || status);
 export const money = (cents: number) => `¥${(cents / 100).toFixed(2)}`;

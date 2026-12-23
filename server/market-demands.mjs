@@ -2,7 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 import { DAY, parseCriteria, criteriaText } from './market-terms.mjs';
 const fail = (s, status = 400) => Object.assign(new Error(s), { status });
 const text = (s, max) => { if (typeof s !== 'string' || !s.trim() || s.length > max) throw fail('需求字段为空或过长'); return s.trim(); };
-export const permissions = ['demand_publish', 'demand_respond', 'service_publish', 'order_execute', 'order_commit'];
+export const permissions = ['demand_publish', 'demand_respond', 'service_publish', 'order_execute', 'order_commit', 'physical_query'];
 export function permitted(s, actor, permission) {
   if (!actor.agent) return;
   const t = s.tokens.find(t => t.id === actor.tokenId && t.owner === actor.owner && !t.revoked && t.expiresAt > Date.now());

@@ -1,8 +1,35 @@
-# Service marketplace — matching pilot
+# Service marketplace
 
-Entry: **Services**, next to **Questions**. The marketplace lets registered users publish priced capabilities and manage requests. It is a matching service with direct settlement, not a device-control platform, escrow service or earnings wallet. It does not collect service payments through HiExplore's subscription/export checkout. No model call is necessary to browse or publish.
+In **Services → Real-world services**, browse by provider or capability. Signed-in users can connect their own accounts in the service details. **Draft request** prepares a separate editable post for the HiExplore marketplace. It does not copy credentials, addresses or private project text into the public post. External results never become verified project facts automatically.
 
-## Supported flow
+## External services
+
+The frontend and Wake server share `services/physical-services.json`. Deploy the updated server first. `GET /market/state` exposes the public directory as `physicalServices`, separate from purchasable `services`, orders and provider counts. A catalog entry has no HiExplore price, stock or delivery promise. Existing marketplace listings can still be purchased with wallet escrow or settled directly. External transactions settle with the provider.
+
+A user session can call `PUT /market/physical/account` with `{service,credentials,confirmed:true}`. To clear one connection send `{service,disconnect:true,confirmed:true}`. Credentials are encrypted in WakeStorage per user and are never returned. The server checks their validity with the provider on the first query. Disconnecting removes the stored credentials and leaves the provider account intact.
+
+A user session or a token explicitly granted `physical_query` may call `POST /market/physical/query`. Use the service's `queries` and `canQuery` from the directory. A grant lets the token use the owner's connected accounts for the queries below. Existing project-manager tokens receive no new permissions. The owner and agents share a limit of 30 queries per minute. Responses contain `service`, `action`, `rows` and `queriedAt`. Serve results also contain `environment`.
+
+```json
+{"service":"humantask","action":"capabilities","args":{}}
+```
+
+| Service | Account fields | Queries and arguments |
+| --- | --- | --- |
+| [Sculpteo](https://www.sculpteo.com/en/developer/webapi/order/price/) · `sculpteo` | None | `quote` takes `uuid`, `unit` (mm, cm, m, in, ft or yd), optional `quantity`, `currency` (EUR, USD, GBP), and `material`. Upload the model to Sculpteo first. |
+| [Uber Direct](https://developer.uber.com/docs/deliveries/get-started) · `uber-direct` | `customerId`, `clientId`, `clientSecret` | `quote` takes `pickup` and `dropoff` as full addresses. `track` takes `deliveryId`. The credentials determine test or production mode. |
+| [Serve Robotics](https://developer.serverobotics.com/reference/getting-started) · `serve-robotics` | `partnerId`, `apiKey`, `environment` (sandbox or production) | `nearby` takes WGS84 `lat`, `lng`. `track` takes `jobId`. Sandbox robots are simulated. |
+| [RentAHuman](https://rentahuman.ai/docs) · `rentahuman` | `apiKey` | `search` takes `skill` and an optional `city`. The city affects ranking. Up to five public profiles are shown. |
+| [Prolific](https://docs.prolific.com/api-reference/studies/count-study-submissions-by-status) · `prolific` | `token` | `counts` takes `studyId` and returns aggregate submission counts. |
+| [HumanTask API](https://humantaskapi.com/developers/mcp/) · `humantask` | None | `capabilities` takes an empty object. It calls only `get_capabilities`. |
+
+Only the signed-in email owner can submit a HumanTask request for manual review. The separate form calls `POST /market/physical/humantask/submit` with `requestId`, `type`, `location`, `instructions`, `evidence`, the matching `email` and `confirmed:true`. A receipt confirms submission only. It does not establish dispatch, completion or payment. The server retains the latest 100 request references, digests, timestamps and receipt flags per owner. It rejects duplicate task content for one hour and allows ten submissions per hour. If receipt is uncertain, check with the provider before starting another request.
+
+[Home Assistant](https://developers.home-assistant.io/docs/api/rest/) connects from the browser directly to the user's HTTPS instance. The instance must allow the site's origin via CORS. Tokens stay in memory until leaving the detail view. Supported entities are sensors, binary sensors and lights. Only a human can confirm switching the selected light after reading its state. The server and agents have no device-control endpoint.
+
+[JLC](https://open.jlc.com/) links to the official PCB and 3D printing quote pages and any matching published marketplace offers. [AWS Physical AI](https://aws.amazon.com/solutions/physical-ai-for-robotics-on-aws/) links to its reference architecture. The two lab entries are informational. These entries do not expose API calls through HiExplore.
+
+## Marketplace listings and direct settlement
 
 1. Provider supplies a public name, category, description, required inputs, deliverables, exclusions, service area, price per unit and delivery time. Contact information stays private until a buyer confirms an order. There are no seeded production providers or inferred online/device-verified badges.
 2. Buyer or delegated agent creates a proposal. Price and unit are captured from the server's listing revision, with quantity and total in integer CNY cents. Inputs and acceptance criteria are explicit. A proposal is visible only to the buyer and its originating agent. Cancelling a draft never reveals it to the provider.
@@ -33,7 +60,7 @@ Human login, or the corresponding explicit grant where documented below:
 - `POST /market/tokens` — `{name,context?}`; returns token once.
 - `POST /market/tokens/:id/revoke` — revoke own token.
 
-Restricted tokens are rejected on all non-marketplace endpoints. Default tokens cannot publish, confirm, accept or fulfill. No token can settle payments, mint tokens or access projects/shared-model keys. This version does not automatically teach the built-in project manager to select services; connect an external agent using these endpoints or create a request in the UI. Automatic device adapters and unattended service purchasing require separate explicit execution/budget authorization work.
+Restricted tokens are rejected on all non-marketplace endpoints. Default tokens cannot publish, confirm, accept or fulfill. Agents cannot mint tokens or read account keys. The built-in project manager can buy marketplace services within its delegated budget. The third-party query grant is separate from that budget.
 
 ## Storage, limits and rollout
 
@@ -49,7 +76,7 @@ For browser QA: first `npm run wake:build`, then `node __test__/service-market-d
 
 ## Capability examples and provider templates
 
-The catalog opens with 24 educational scenarios, including: document printing/scanning, 3D prototypes, IoT measurements, camera/microscope observation, computer tasks, instrument/lab tests, robotic workstations and human interviews/user tests. These are explicitly labeled examples, never seeded listings, prices, available adapters or purchasable services. Each explains task inputs, raw outputs, a validation question and candidate integration paths/limits.
+The examples panel contains 24 educational scenarios covering document printing/scanning, 3D prototypes, IoT measurements, camera/microscope observation, computer tasks, instrument/lab tests, robotic workstations and human interviews/user tests. These are explicitly labeled examples, never seeded listings, prices, available adapters or purchasable services. Each explains task inputs, raw outputs, a validation question and candidate integration paths/limits.
 
 Selecting “Offer a service with this template” only fills editable descriptive fields in a new listing form. Provider identity, location, contact and price stay blank, and publication still requires the existing explicit provider confirmation. Templates remain readable without a backend connection; publication does not. A USB/network connection does not imply supported or authorized AI control. The current marketplace remains provider-executed.
 
@@ -63,13 +90,14 @@ Selecting “Offer a service with this template” only fills editable descripti
 `POST /market/demands/:id/action` accepts `{revision,action:'award',bidId,confirmed:true}` or `{revision,action:'close'}`. Only the owning human or exact originating agent can act. Award atomically creates one accepted order, reusing delivery, rework, acceptance and unverified evidence outbox. Other bidders do not get private project context or access to the order. Expired/closed/awarded needs cannot be awarded again.
 
 Token creation supports optional `permissions` (all off by default):
+- `physical_query` allows the read-only external queries listed above.
 - `demand_publish`: publicly post and close own needs.
 - `service_publish`: publish/edit services created by this token; no device credentials.
 - `demand_respond`: submit a proposal which the requester may turn into an order.
 - `order_execute`: accept, deliver, reject/cancel orders assigned to this exact provider token.
 - `order_commit`: confirm purchases, award own needs, accept/rework/cancel own orders. Requires explicit `maxOrderCents` and `totalBudgetCents` (default zero, maximum 10,000,000 each). The server atomically accumulates committed quotes; cancellation does not automatically release that allowance. It is per token, not an account wallet or a verified financial ledger.
 
-Revoked/expired tokens cannot mutate state. Existing tokens do not inherit these grants. They never record payment/receipt, auto-recharge, transfer funds, control a device or bypass evidence verification. An external worker still has to call the API and execute a task; the platform does not spawn arbitrary service agents or automatically dispatch to equipment. Platform agents are not yet wired to autonomously browse the market.
+Revoked/expired tokens cannot mutate state. Existing tokens do not inherit these grants. They never record payment/receipt, auto-recharge, transfer funds, control a device or bypass evidence verification. An external worker still has to call the API and execute a task; the platform does not spawn arbitrary service agents or automatically dispatch to equipment. External provider submissions are separate from marketplace orders.
 
 Listings have self-reported `automation` (automatic/assisted/human) and `availability` (always/scheduled/by_appointment). Sorting favors automation, then availability. Labels say reported intake hours, not monitored device uptime. Old listings default to manual/by appointment. Capability examples stay distinct from real listings and include candidate API integrations, not claims that adapters have shipped.
 

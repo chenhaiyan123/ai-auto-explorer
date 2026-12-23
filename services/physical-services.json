@@ -1,0 +1,104 @@
+[
+  {
+    "id": "sculpteo", "provider": "Sculpteo", "category": "printing", "mode": "api",
+    "title": "3D 打印询价", "titleEn": "3D printing quotes",
+    "description": "在官网上传模型后，按设计编号、单位和数量查询打印报价与预计交期。",
+    "descriptionEn": "Upload a model on Sculpteo, then check the price and estimated delivery by design ID, unit and quantity.",
+    "keywords": ["3D打印", "3D printing", "增材制造", "STL", "模型打印"],
+    "url": "https://www.sculpteo.com/en/upload/", "docs": "https://www.sculpteo.com/en/developer/webapi/order/price/",
+    "queries": [{ "id": "quote", "fields": ["uuid", "unit", "quantity", "currency", "material"] }]
+  },
+  {
+    "id": "jlc-pcb", "provider": "嘉立创", "category": "printing", "mode": "website",
+    "title": "电路板制造", "titleEn": "PCB fabrication",
+    "description": "在嘉立创计价页提交 Gerber 文件。贴片和元器件采购可一并询价。企业 API 需另行开通。",
+    "descriptionEn": "Upload Gerber files for a PCB quote. Specify assembly and component needs. API access requires a JLC account with approval.",
+    "keywords": ["JLCPCB", "PCB", "电路板", "打板", "电路板打样", "Gerber", "SMT", "BOM", "元器件", "贴片", "立创商城"],
+    "url": "https://pcb.jlc.com/newOrder/", "docs": "https://open.jlc.com/"
+  },
+  {
+    "id": "jlc-3d", "provider": "嘉立创", "category": "printing", "mode": "website",
+    "title": "3D 打印打样", "titleEn": "3D printed prototypes",
+    "description": "在嘉立创上传模型，选择材料和表面处理后查看报价。打印 API 需人工审核。",
+    "descriptionEn": "Upload your model to JLC and select materials and finishes for a quote. API access requires review.",
+    "keywords": ["JLC3DP", "嘉立创3D", "3D打印", "3D printing", "模型打印", "STL", "树脂", "尼龙", "增材制造"],
+    "url": "https://www.jlc-3dp.cn/placeOrder", "docs": "https://open.jlc.com/"
+  },
+  {
+    "id": "uber-direct", "provider": "Uber Direct", "category": "logistics", "mode": "api",
+    "title": "同城物流配送", "titleEn": "Local delivery",
+    "description": "查询取送地址之间的运费和预计时间，或跟踪已有配送单。派单在 Uber 完成。",
+    "descriptionEn": "Estimate delivery costs and timing or track an existing delivery. Dispatch through Uber.",
+    "keywords": ["物流", "同城配送", "快递", "寄件", "运费", "寄样", "courier", "delivery"],
+    "url": "https://direct.uber.com/", "docs": "https://developer.uber.com/docs/deliveries/get-started",
+    "credentials": ["customerId", "clientId", "clientSecret"],
+    "queries": [{ "id": "quote", "fields": ["pickup", "dropoff"] }, { "id": "track", "fields": ["deliveryId"] }]
+  },
+  {
+    "id": "serve-robotics", "provider": "Serve Robotics", "category": "logistics", "mode": "api",
+    "title": "机器人配送", "titleEn": "Robot delivery",
+    "description": "按坐标查询附近的配送机器人，或查看配送任务进度。正式派送需开通当地运力。",
+    "descriptionEn": "Look up nearby robots or check a job. Live deliveries require fleet access in a supported area.",
+    "keywords": ["机器人配送", "配送机器人", "robot delivery", "物流配送", "无人配送"],
+    "url": "https://developer.serverobotics.com/", "docs": "https://developer.serverobotics.com/reference/getting-started",
+    "credentials": ["environment", "partnerId", "apiKey"],
+    "queries": [{ "id": "nearby", "fields": ["lat", "lng"] }, { "id": "track", "fields": ["jobId"] }]
+  },
+  {
+    "id": "home-assistant", "provider": "Home Assistant", "category": "sensing", "mode": "device",
+    "title": "智能家居及设备", "titleEn": "Smart home devices",
+    "description": "从本机直连自己的 Home Assistant，读取传感器或灯光状态。开关灯前需本人确认。",
+    "descriptionEn": "Connect directly to your Home Assistant to read a sensor or light. Switching a light requires your confirmation.",
+    "keywords": ["智能家居", "传感器", "温湿度", "设备控制", "控制设备", "sensor", "smart home", "灯光", "IoT"],
+    "url": "https://www.home-assistant.io/", "docs": "https://developers.home-assistant.io/docs/api/rest/"
+  },
+  {
+    "id": "aws-physical-ai", "provider": "AWS Physical AI", "category": "robotics", "mode": "guide",
+    "title": "工业机器人", "titleEn": "Industrial robotics",
+    "description": "查看机器人任务规划与集群管理的参考架构，或征集适合现有设备的实施方案。站内不调度机器人。",
+    "descriptionEn": "Explore reference architectures for robot task planning or request a plan for your fleet. No robots are dispatched here.",
+    "keywords": ["工业机器人", "机器人集群", "机械臂", "机器人调度", "robotics", "fleet management"],
+    "url": "https://aws.amazon.com/solutions/physical-ai-for-robotics-on-aws/"
+  },
+  {
+    "id": "rentahuman", "provider": "RentAHuman", "category": "human", "mode": "api",
+    "title": "线下任务找人", "titleEn": "Local human assistance",
+    "description": "按技能和城市查找可接单的人，查看公开资料与时薪。雇用和结算在对方平台完成。",
+    "descriptionEn": "Find people by skill and city, review profiles and rates, then hire and pay on RentAHuman.",
+    "keywords": ["人类劳动力", "雇人", "雇佣", "跑腿", "人工执行", "线下任务", "找人代办", "human labor"],
+    "url": "https://rentahuman.ai/browse", "docs": "https://rentahuman.ai/docs",
+    "credentials": ["apiKey"], "queries": [{ "id": "search", "fields": ["skill", "city"] }]
+  },
+  {
+    "id": "humantask", "provider": "HumanTask API", "category": "human", "mode": "api",
+    "title": "实地调查", "titleEn": "Field verification",
+    "description": "查询当前可受理的现场任务，如门店价格核查和实地拍照。提交后由对方人工审核。",
+    "descriptionEn": "Check which tasks are supported, such as store price checks and on-site photos. Submissions go to manual review.",
+    "keywords": ["实地调查", "现场调查", "实地核查", "现场核验", "现场拍照", "实地拍照", "到店", "查库存", "fieldwork"],
+    "url": "https://humantaskapi.com/create-task/", "docs": "https://humantaskapi.com/developers/mcp/",
+    "queries": [{ "id": "capabilities", "fields": [] }]
+  },
+  {
+    "id": "prolific", "provider": "Prolific", "category": "research", "mode": "api",
+    "title": "真实世界数据采集", "titleEn": "Research participants & feedback",
+    "description": "在 Prolific 招募研究参与者，用研究编号查看提交总数、待审核和已通过数量。仅返回汇总。",
+    "descriptionEn": "Recruit through Prolific and check aggregate submission counts by study ID, including pending and approved responses.",
+    "keywords": ["真人反馈", "人类反馈", "真实世界数据采集", "问卷", "样本招募", "真实环境数据", "受访者", "参与者", "survey", "participants"],
+    "url": "https://www.prolific.com/", "docs": "https://docs.prolific.com/api-reference/studies/count-study-submissions-by-status",
+    "credentials": ["token"], "queries": [{ "id": "counts", "fields": ["studyId"] }]
+  },
+  {
+    "id": "adaptyv-bio", "provider": "Adaptyv Bio", "category": "lab", "mode": "info",
+    "title": "生物实验", "titleEn": "Biology lab",
+    "description": "查看平台介绍和机构服务范围。广场不接收实验材料或提交实验任务。",
+    "descriptionEn": "Read about the provider and its services. The marketplace does not take lab materials or submit experiments.",
+    "keywords": ["生物实验", "biology lab"], "url": "https://www.adaptyvbio.com/"
+  },
+  {
+    "id": "emerald-cloud-lab", "provider": "Emerald Cloud Lab", "category": "lab", "mode": "info",
+    "title": "云端实验室", "titleEn": "Cloud laboratory",
+    "description": "了解云端实验室和机构访问方式。广场不远程操作仪器或执行实验。",
+    "descriptionEn": "Learn about the lab and institutional access. No remote equipment control or experiments in the marketplace.",
+    "keywords": ["云端实验室", "云实验室", "远程实验室", "cloud lab"], "url": "https://www.emeraldcloudlab.com/"
+  }
+]

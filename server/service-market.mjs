@@ -1,5 +1,6 @@
 import { permissions, permitted, moneyLimit, commitBudget, demandView, publishDemand, respondDemand, demandAction } from './market-demands.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { PhysicalServices } from './physical-services.mjs';
 import { DAY, MAX_REWORKS, REWORK_DAYS, parseCriteria, criteriaText, criteriaOf, parseChecks, parseFailed, deadlines, dueAt, reworkCount, sweep, sellerRecord, buyerRecord } from './market-terms.mjs';
 const hash = v => createHash('sha256').update(v).digest('hex');
 const KEY = hash('hiexplore-service-market-v1');
@@ -8,7 +9,7 @@ const text = (v, max, required = true) => {
   if (typeof v !== 'string' || v.trim().length > max || (required && !v.trim())) throw fail('字段为空或超出长度限制');
   return v.trim();
 };
-const categories = ['printing', 'sensing', 'compute', 'lab', 'human', 'other'];
+const categories = ['printing', 'sensing', 'compute', 'lab', 'human', 'logistics', 'robotics', 'research', 'other'];
 const context = v => v ? Object.fromEntries(['projectId', 'branchId', 'scopeId'].map(k => [k, text(v[k], 160)])) : null;
 const publicService = (s, owner, record) => {
   const { owner: omitted, contact, tokenId, ...safe } = s;
@@ -33,7 +34,11 @@ const receipt = input => {
 };
 /** Single-process, encrypted, atomic marketplace ledger. No funds or device credentials are stored. */
 export class ServiceMarket {
-  constructor(storage) { this.storage = storage; this.queue = Promise.resolve(); }
+  constructor(storage, fetchImpl = fetch) {
+    this.storage = storage;
+    this.queue = Promise.resolve();
+    this.physical = new PhysicalServices(storage, fetchImpl);
+  }
   tx(fn, write = false) {
     const next = this.queue.catch(() => {}).then(async () => {
       const stored = await this.storage.credentials(KEY);
@@ -63,8 +68,13 @@ export class ServiceMarket {
       demands: s.demands.map(d => ({ owner: d.owner, createdAt: d.createdAt, status: d.status, bids: d.bids.map(b => ({ owner: b.owner })) })),
       orders: s.orders.map(o => ({ buyer: o.buyer, seller: o.seller, status: o.status, totalCents: o.totalCents, createdAt: o.createdAt, tokenId: o.tokenId, sellerTokenId: o.sellerTokenId, requestedBy: o.requestedBy, settlement: { method: o.settlement?.method }, quote: { title: o.quote?.title } })) }));
   }
-  view(actor) {
-    return this.tx(s => {
+  async queryPhysical(actor, input) {
+    if (actor.anonymous) throw fail('请先登录', 401);
+    if (actor.agent) await this.tx(s => permitted(s, actor, 'physical_query'));
+    return this.physical.query(actor.owner, input);
+  }
+  async view(actor) {
+    const state = await this.tx(s => {
       this.checkActor(s, actor);
       const token = actor.agent ? s.tokens.find(t => t.id === actor.tokenId) : null;
       // 履约记录按账号算一次缓存起来（服务卡片、方案、订单对方都用它）
@@ -81,6 +91,9 @@ export class ServiceMarket {
         orders: actor.anonymous ? [] : s.orders.filter(o => actor.agent ? ((o.buyer === actor.owner && o.tokenId === actor.tokenId) || (o.seller === actor.owner && o.sellerTokenId === actor.tokenId && !!o.sharedAt)) : o.buyer === actor.owner || (o.seller === actor.owner && !!o.sharedAt)).map(o => publicOrder(o, actor, records)),
         tokens: actor.agent || actor.anonymous ? [] : s.tokens.filter(t => t.owner === actor.owner).map(({ hash: ignored, owner: ignoredOwner, ...t }) => t) };
     });
+    const authorized = !actor.anonymous && (!actor.agent || state.agentAuthorization.permissions.includes('physical_query'));
+    state.physicalServices = await this.physical.view(actor, authorized);
+    return state;
   }
   async saveService(actor, input) {
     return this.tx(s => {

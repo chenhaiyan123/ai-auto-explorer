@@ -18,3 +18,38 @@
 .sm-deadline{font-size:13px;color:#5f6f68;margin:4px 0}.sm-deadline[data-overdue=true]{color:#a1401f;font-weight:600}
 .sm-record{font-size:12px;color:#295c4d;margin:4px 0}.sm-record[data-warn=true]{color:#a1401f}
 .sm-checks{border:1px solid #dce1d9;border-radius:8px;padding:8px 12px;margin:6px 0}.sm-checks legend{font-weight:600;padding:0 4px}.sm-checks .sm-check-row{margin:6px 0}.sm-checks .sm-check-row p{margin:0 0 4px}.sm-checks .sm-check-row input[type=text]{width:100%}
+
+/* 实体与线下服务与站内报价分开显示。 */
+.sm-physical{margin:0 0 20px;padding-bottom:12px;border-bottom:1px solid #dce1d9}
+.sm-physical h3 small{font-size:12px;color:#596e62;font-weight:500;margin-left:5px}
+.sm-physical .sm-between h3{margin:0}
+.sm-physical-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:12px 0}
+.service-market .sm-physical-grid button{display:flex;min-width:0;flex-direction:column;align-items:flex-start;gap:6px;text-align:left;padding:13px 15px;border-radius:10px;border-color:#d9e0d9}
+.sm-physical-grid .sm-between{font-size:12px;color:#496658;width:100%;gap:5px;overflow-wrap:anywhere}
+.sm-physical-grid strong{font-size:16px;line-height:1.45;color:#213a31}
+.sm-physical-grid small{font-size:11px;margin-top:auto;color:#536a5e}
+.service-market .sm-physical-grid button:hover{background:#f0f5f1;border-color:#719685}
+.sm-physical-detail{max-width:760px;margin:0 auto}
+.service-market .sm-physical-detail h3{font-size:22px;margin:20px 0 6px}
+.sm-physical-detail .sm-actions{align-items:center;gap:10px 16px;margin:10px 0}
+.sm-physical-detail .sm-actions a{font-size:13px}
+.sm-physical-query{padding:16px 20px;background:white;border:1px solid #dde2da;border-radius:10px;margin:18px 0}
+.sm-physical-query fieldset,.sm-physical-query .sm-field{min-width:0}
+.sm-physical-query .sm-between{flex-wrap:wrap}
+.sm-physical-query .sm-actions button[aria-pressed=true]{background:#e4ede7;color:#1d4c3e;border-color:#6f947e}
+.sm-physical-results dl>div{display:grid;grid-template-columns:120px minmax(0,1fr);gap:8px;align-items:baseline}
+.sm-physical-results dl dt{margin:2px 0;color:#536358;font-size:13px}
+.sm-physical-help{margin-top:22px;border-top:1px solid #dce1d9;padding-top:15px}
+@media(max-width:820px){.sm-physical-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:640px){
+  .sm-physical-query,.service-market .sm-physical-grid button{padding:12px}
+  .sm-physical-grid strong,.sm-physical .sm-between h3{font-size:14px}
+  .sm-physical-results dl>div{grid-template-columns:88px minmax(0,1fr)}
+  .sm-toolbar select{flex:1}
+  .sm-scroll{min-height:0}
+  .sm-header{padding:12px 16px 6px}
+  .sm-entries{grid-template-columns:1fr 1fr;padding-bottom:8px}
+  .service-market .sm-entries button{padding:8px 10px}
+  .sm-entries strong{font-size:14px}
+  .sm-entries span,.sm-flow{display:none}
+}

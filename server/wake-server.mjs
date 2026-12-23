@@ -155,7 +155,7 @@ export async function createWakeServer(options = {}) {
     catch (e) { await billing.refundWallet(owner, ref); throw e; }
   };
   const invokeShared = async (owner, body, scope) => { await autoFund(owner, body, scope?.projectId || (typeof body.projectId === 'string' ? body.projectId.slice(0, 120) : undefined)); const { projectId: _p, ...clean } = body; return shared.invoke(owner, clean, scope); };
-  const market = new ServiceMarket(storage);
+  const market = new ServiceMarket(storage, externalFetch);
   /** 谁、哪天来过（运营数据：用户数、活跃、留存） */
   const registry = new UserRegistry(storage);
   const questions = new QuestionLog(storage);
@@ -428,10 +428,14 @@ export async function createWakeServer(options = {}) {
         const token = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
         // 服务广场 / 需求广场全站公开：没登录也能看已上架的服务和开放中的需求（看不到联系方式、订单和别人的方案）
         if (!token && req.method === 'GET' && url.pathname === '/market/state') { send(200, await market.view({ owner: 'anonymous:visitor', agent: false, anonymous: true })); return; }
+        if (!token && url.pathname.startsWith('/market/physical/')) { send(401, { error: '请先登录' }); return; }
         const actor = token.startsWith('hxm_') ? await market.authenticate(token) : { owner: await authenticate(req), agent: false };
         registry.seen(actor.owner, actor.agent ? 'agent' : 'market');
         if (req.method === 'GET' && url.pathname === '/market/state') { send(200, await market.view(actor)); return; }
         const body = await readBody(req);
+        if (req.method === 'PUT' && url.pathname === '/market/physical/account') { send(200, await market.physical.configure(actor, body)); return; }
+        if (req.method === 'POST' && url.pathname === '/market/physical/query') { send(200, await market.queryPhysical(actor, body)); return; }
+        if (req.method === 'POST' && url.pathname === '/market/physical/humantask/submit') { send(200, await market.physical.submitHumanTask(actor, body)); return; }
         if (req.method === 'PUT' && url.pathname === '/market/services') { send(200, await market.saveService(actor, body)); return; }
         if (req.method === 'POST' && url.pathname === '/market/requests') { send(200, await market.propose(actor, body)); return; }
         if (req.method === 'POST' && url.pathname === '/market/tokens') { send(200, await market.createToken(actor, body)); return; }
@@ -470,7 +474,7 @@ export async function createWakeServer(options = {}) {
           send(200, order); return;
         }
         send(404, { error: '服务接口不存在' });
-      } catch (e) { send(e.status || 400, { error: e.message }); }
+      } catch (e) { send(e.status || 400, { error: e instanceof SyntaxError ? '请求格式不正确' : e.message }); }
       return;
     }
     let owner;
