@@ -1,4 +1,4 @@
-import { permissions, permitted, moneyLimit, commitBudget, demandView, publishDemand, respondDemand, demandAction } from './market-demands.mjs';
+import { permissions, permitted, moneyLimit, commitBudget, demandView, isActiveDemand, publishDemand, respondDemand, demandAction } from './market-demands.mjs';
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { PhysicalServices } from './physical-services.mjs';
 import { DAY, MAX_REWORKS, REWORK_DAYS, parseCriteria, criteriaText, criteriaOf, parseChecks, parseFailed, deadlines, dueAt, reworkCount, sweep, sellerRecord, buyerRecord } from './market-terms.mjs';
@@ -80,13 +80,14 @@ export class ServiceMarket {
       // 履约记录按账号算一次缓存起来（服务卡片、方案、订单对方都用它）
       const cache = new Map();
       const records = (role, owner) => { const k = role + ':' + owner; if (!cache.has(k)) cache.set(k, role === 'seller' ? sellerRecord(s.orders, owner) : buyerRecord(s.orders, owner)); return cache.get(k); };
+      const now = Date.now();
       return { settlement: 'external', walletSettlement: true, deviceControl: false,
         agentAuthorization: token ? { permissions: token.permissions || [], maxOrderCents: token.maxOrderCents || 0, remainingQuoteCents: Math.max(0, (token.totalBudgetCents || 0) - (token.committedCents || 0)), expiresAt: token.expiresAt } : null,
-        demands: s.demands.filter(d => (d.status === 'open' && d.deadline > Date.now()) || (!actor.anonymous && (d.owner === actor.owner || d.bids.some(b => b.owner === actor.owner)))).map(d => demandView(d, actor, owner => records('seller', owner))),
+        demands: s.demands.filter(d => isActiveDemand(d, now) || (!actor.anonymous && (d.owner === actor.owner || d.bids.some(b => b.owner === actor.owner)))).map(d => demandView(d, actor, owner => records('seller', owner))),
         services: s.services.filter(x => x.published || (!actor.agent && !actor.anonymous && x.owner === actor.owner)).map(x => publicService(x, actor.agent || actor.anonymous ? null : actor.owner, records('seller', x.owner))),
         myRecord: actor.anonymous ? null : { asSeller: records('seller', actor.owner), asBuyer: records('buyer', actor.owner) },
         // 全站有多少人在挂服务 / 挂需求（不暴露是谁）
-        stats: { providers: new Set(s.services.filter(x => x.published).map(x => x.owner)).size, requesters: new Set(s.demands.filter(d => d.status === 'open').map(d => d.owner)).size },
+        stats: { providers: new Set(s.services.filter(x => x.published).map(x => x.owner)).size, requesters: new Set(s.demands.filter(d => isActiveDemand(d, now)).map(d => d.owner)).size },
         anonymous: !!actor.anonymous,
         orders: actor.anonymous ? [] : s.orders.filter(o => actor.agent ? ((o.buyer === actor.owner && o.tokenId === actor.tokenId) || (o.seller === actor.owner && o.sellerTokenId === actor.tokenId && !!o.sharedAt)) : o.buyer === actor.owner || (o.seller === actor.owner && !!o.sharedAt)).map(o => publicOrder(o, actor, records)),
         tokens: actor.agent || actor.anonymous ? [] : s.tokens.filter(t => t.owner === actor.owner).map(({ hash: ignored, owner: ignoredOwner, ...t }) => t) };

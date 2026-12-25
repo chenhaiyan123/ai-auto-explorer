@@ -24,17 +24,22 @@ export function demandView(d, actor, recordOf) {
   return { ...safe, mine, context: mine ? context : null, bidCount: bids.length,
     bids: bids.filter(b => mine || (b.owner === actor.owner && (!actor.agent || b.tokenId === actor.tokenId))).map(({ owner, tokenId, contact, ...b }) => ({ ...b, mine: owner === actor.owner && (!actor.agent || tokenId === actor.tokenId), ...(mine && recordOf ? { record: recordOf(owner) } : {}) })) };
 }
+// Expiry is derived from the deadline. Keep the original record for history and retries.
+export function isActiveDemand(d, now) {
+  return d.status === 'open' && d.deadline > now;
+}
 export function publishDemand(s, actor, input) {
   permitted(s, actor, 'demand_publish');
   if (input.confirmed !== true) throw fail('请确认需求内容可公开，不包含项目私密资料');
   const criteria = parseCriteria(input);
   const value = { title: text(input.title, 100), requirements: text(input.requirements, 5000), acceptance: criteriaText(criteria), criteria, budgetCents: moneyLimit(input.budgetCents), deadline: Number(input.deadline), context: actor.agent ? actor.context : input.context || null };
   if (value.context && !['projectId','branchId','scopeId'].every(k => typeof value.context[k] === 'string' && value.context[k].trim() && value.context[k].length <= 160)) throw fail('项目范围无效');
-  if (!Number.isFinite(value.deadline) || value.deadline <= Date.now() || value.deadline > Date.now() + 365 * 86400000) throw fail('截止时间应在未来一年内');
+  const now = Date.now();
+  if (!Number.isFinite(value.deadline) || value.deadline <= now || value.deadline > now + 365 * DAY) throw fail('截止时间应在未来一年内');
   const requestKey = `${actor.owner}:${actor.tokenId || 'human'}:${text(input.requestId, 100)}`, requestHash = createHash('sha256').update(JSON.stringify(value)).digest('hex');
   const old = s.demands.find(d => d.requestKey === requestKey);
   if (old) { if (old.requestHash !== requestHash) throw fail('请求编号内容冲突', 409); return demandView(old, actor); }
-  if (s.demands.length >= 5000 || s.demands.filter(d => d.owner === actor.owner && d.status === 'open').length >= 30) throw fail('请先处理已有需求');
+  if (s.demands.length >= 5000 || s.demands.filter(d => d.owner === actor.owner && isActiveDemand(d, now)).length >= 30) throw fail('请先处理已有需求');
   const d = { ...value, id: randomUUID(), owner: actor.owner, tokenId: actor.tokenId || null, requestedBy: actor.agent ? actor.name : 'user', requestKey, requestHash, status: 'open', revision: 1, bids: [], createdAt: Date.now() };
   s.demands.push(d); return demandView(d, actor);
 }

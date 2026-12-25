@@ -134,6 +134,25 @@ test('HTTP lifecycle: agent scoped auth, private order, persistent delivery inbo
 });
 
 const need = () => ({ requestId: randomUUID(), title: 'Need a calibration run', requirements: 'Collect 60 public readings', acceptance: 'CSV with units and calibration record', budgetCents: 1000, deadline: Date.now() + 86400000, confirmed: true, context: { projectId: 'private-project', branchId: 'main', scopeId: 'root' } });
+test('expired demands release active slots and leave public counts, while owner history survives', async t => {
+  const { market } = await setup(t);
+  const visitor = { anonymous: true, owner: 'anonymous:visitor', agent: false };
+  t.mock.timers.enable({ apis: ['Date'], now: Date.now() });
+  const deadline = need().deadline;
+  for (let i = 0; i < 30; i++) await market.publishDemand(buyer, need());
+  await market.publishDemand(stranger, { ...need(), deadline: deadline + 86400000 });
+  t.mock.timers.setTime(deadline - 1);
+  assert.equal((await market.view(visitor)).stats.requesters, 2);
+  await assert.rejects(market.publishDemand(buyer, need()), /请先处理已有需求/);
+  t.mock.timers.setTime(deadline);
+  const publicView = await market.view(visitor);
+  assert.equal(publicView.demands.length, 1);
+  assert.equal(publicView.stats.requesters, 1);
+  assert.equal((await market.view(buyer)).demands.filter(d => d.mine).length, 30);
+  await market.publishDemand(buyer, need());
+  assert.equal((await market.view(visitor)).stats.requesters, 2);
+  assert.equal((await market.view(buyer)).demands.filter(d => d.mine).length, 31);
+});
 test('demand contacts stay private until award and never reach unrelated users or agents', async t => {
   const f = await setup(t);
   const d = await f.market.publishDemand(buyer, need());
