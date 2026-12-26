@@ -106,11 +106,11 @@ const UserList: React.FC<{ internal: boolean }> = ({ internal }) => {
   const [open, setOpen] = useState<string | null>(null);
   const [n, setN] = useState(50);
   useEffect(() => { sharedRequest<any>(`/admin/users${internal ? '?internal=1' : ''}`).then(x => { setD(x); setErr(''); }).catch(e => setErr(e instanceof Error ? e.message : String(e))); }, [internal]);
-  const day = (t: number | null) => (t ? new Date(t).toLocaleDateString() : '—');
+  const day = (t: number | null) => (t ? new Date(t).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' }) : '—');
   const label = (r: UserRow) => r.kind === 'email' ? (masked ? maskEmail(r.owner) : r.owner) : r.kind === 'guest' ? r.name : `${r.name || (r.kind === 'wechat' ? '微信用户' : '手机用户')}${masked ? '' : ` · ${r.owner}`}`;
   const list = (d ? [...d.people, ...(showGuests ? d.guestRows : [])] : []).filter(r => !q.trim() || `${r.owner} ${r.name} ${r.questions.map(x => x.q).join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()));
   const csv = () => {
-    const rows = [['用户', '方式', '首次', '最近', '活跃天数', 'AI 调用', '付费(元)', '体验金(元)', '钱包(元)', '问题']].concat(list.map(r => [label(r), KIND[r.kind], day(r.first), day(r.last), String(r.activeDays ?? ''), String(r.aiCalls ?? ''), r.paidCents != null ? (r.paidCents / 100).toFixed(2) : '', r.grantCents ? (r.grantCents / 100).toFixed(2) : '', r.walletCents != null ? (r.walletCents / 100).toFixed(2) : '', r.questions.map(x => x.q).join(' | ')]));
+    const rows = [['用户', '方式', '首次', '最近', '后台访问天数', 'AI 调用', '付费(元)', '体验金(元)', '钱包(元)', '问题']].concat(list.map(r => [label(r), KIND[r.kind], day(r.first), day(r.last), String(r.activeDays ?? ''), String(r.aiCalls ?? ''), r.paidCents != null ? (r.paidCents / 100).toFixed(2) : '', r.grantCents ? (r.grantCents / 100).toFixed(2) : '', r.walletCents != null ? (r.walletCents / 100).toFixed(2) : '', r.questions.map(x => x.q).join(' | ')]));
     const blob = new Blob(['﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `hiexplore-users-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -126,7 +126,7 @@ const UserList: React.FC<{ internal: boolean }> = ({ internal }) => {
       </div>
       {err ? <p className="px-3 py-3 text-[12px] text-amber-300">读不到：{err}</p> : !d ? <p className="px-3 py-3 text-[12px] text-slate-500">正在读取…</p> : !list.length ? <p className="px-3 py-3 text-[12px] text-slate-500">没有符合的用户。</p> :
         <div className="overflow-x-auto"><table className="w-full text-[12px]">
-          <thead><tr className="text-slate-500 text-left">{['用户', '方式', '首次 / 最近', '活跃', 'AI 调用', '付费', '钱包', '问题'].map(h => <th key={h} className="px-3 py-1.5 font-normal whitespace-nowrap">{h}</th>)}</tr></thead>
+          <thead><tr className="text-slate-500 text-left">{['用户', '方式', '首次 / 最近', '后台访问', 'AI 调用', '付费', '钱包', '问题'].map(h => <th key={h} className="px-3 py-1.5 font-normal whitespace-nowrap">{h}</th>)}</tr></thead>
           <tbody>{list.slice(0, n).map(r => <React.Fragment key={r.owner}>
             <tr className="border-t border-slate-800/70 hover:bg-slate-800/40 cursor-pointer" onClick={() => setOpen(o => (o === r.owner ? null : r.owner))}>
               <td className="px-3 py-1.5 text-slate-200 break-all">{label(r)}</td>
@@ -159,7 +159,7 @@ const Questions: React.FC<{ internal: boolean }> = ({ internal }) => {
     <section className="rounded-xl border border-slate-700">
       <div className="px-3 py-2 border-b border-slate-800 flex items-baseline gap-2 flex-wrap">
         <span className="text-[13px] font-semibold text-slate-300">大家在研究什么</span>
-        {d && <span className="text-[11px] text-slate-500">{d.total} 个问题 · {d.people} 个人（其中免注册体验的问题 {d.guests} 个）{d.firstAt ? ` · 从 ${new Date(d.firstAt).toLocaleDateString()} 开始记录` : ''}</span>}
+        {d && <span className="text-[11px] text-slate-500">{d.total} 个问题 · {d.people} 个账号或设备（免注册体验问题 {d.guests} 个）{d.firstAt ? ` · 从 ${new Date(d.firstAt).toLocaleDateString()} 开始记录` : ''}</span>}
       </div>
       {err ? <p className="px-3 py-3 text-[12px] text-amber-300">读不到：{err}</p>
         : !d ? <p className="px-3 py-3 text-[12px] text-slate-500">正在读取…</p>
@@ -192,7 +192,7 @@ export default function MetricsPanel({ mode }: { mode: 'users' | 'money' }) {
       {[7, 30, 90].map(d => <button key={d} onClick={() => setDays(d)} className={`px-2 py-1 rounded-md ${days === d ? 'bg-purple-600 text-white' : 'bg-slate-800 hover:bg-slate-700'}`}>近 {d} 天</button>)}
       <label className="inline-flex items-center gap-1.5 ml-2"><input type="checkbox" checked={internal} onChange={e => setInternal(e.target.checked)} />包含内部 / 测试账号</label>
       <button onClick={() => void load()} disabled={busy} className="ml-auto px-2 py-1 rounded-md bg-slate-800 hover:bg-slate-700 disabled:opacity-40">{busy ? '读取中…' : '↻ 刷新'}</button>
-      {m && <span className="w-full text-[11px] text-slate-500">数据时间 {new Date(m.generatedAt).toLocaleString()} · {m.includeInternal ? '含内部账号（全量）' : '已剔除管理员和测试账号'}</span>}
+      {m && <span className="w-full text-[11px] text-slate-500">数据时间 {new Date(m.generatedAt).toLocaleString()} · {m.includeInternal ? '含内部账号（全量）' : '已排除管理员和已知测试账号'}</span>}
     </div>
   );
   if (err) return <div>{bar}<p className="text-sm text-amber-300">读不到运营数据：{err}</p></div>;
@@ -202,26 +202,27 @@ export default function MetricsPanel({ mode }: { mode: 'users' | 'money' }) {
     const u = m.users;
     return <div className="space-y-4">
       {bar}
+      <p className="text-xs text-slate-400">后台请求包含页面自动刷新和 Agent 调用，无法据此判断真人回访。按北京时间统计，顶部天数只调整趋势图和网站访客。</p>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Tile big label="累计用户" value={u.total} sub="用邮箱登录并真正用过的人" />
-        <Tile label="近 7 天新增" value={u.new7} sub={`近 30 天新增 ${u.new30}`} />
-        <Tile label="周活跃" value={u.wau} sub={`日活 ${u.dau} · 月活 ${u.mau}`} />
-        <Tile label="付费用户" value={u.payers} sub={`复购（付过 2 次以上）${u.repeatPayers} 人`} />
+        <Tile big label="累计账号" value={u.total} sub="有后台请求或业务记录" />
+        <Tile label="近 7 天首次出现" value={u.new7} sub={`近 30 天首次出现 ${u.new30} 个账号`} />
+        <Tile label="近 7 天有活动的账号" value={u.wau} sub={`今天 ${u.dau} · 近 30 天 ${u.mau}`} />
+        <Tile label="付费账号（含充值）" value={u.payers} sub={`支付至少 2 次的账号 ${u.repeatPayers} 个`} />
       </div>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        <Tile label="用过 AI 干活" value={u.usedAI} sub="调用过平台模型的人" />
-        <Tile label="用过服务广场" value={u.market} sub="挂服务 / 发求助 / 下单 / 接单" />
-        <Tile label="次日留存" value={pct(u.retentionD1)} sub={u.retentionD1 ? `${u.retentionD1.back} / ${u.retentionD1.base} 人第二天又来了` : '还没有够一天的新用户'} />
-        <Tile label="7 日留存" value={pct(u.retentionD7)} sub={u.retentionD7 ? `${u.retentionD7.back} / ${u.retentionD7.base} 人一周内又来了` : '还没有够 7 天的新用户'} />
+        <Tile label="调用平台模型的账号" value={u.usedAI} sub="含自动调用" />
+        <Tile label="参与服务广场的账号" value={u.market} sub="挂服务 / 发求助 / 下单 / 接单" />
+        <Tile label="次日再访问" value={pct(u.retentionD1)} sub={u.retentionD1 ? `${u.retentionD1.back} / ${u.retentionD1.base} 个账号次日有请求` : '暂无完整观察样本'} />
+        <Tile label="7 天内再访问" value={pct(u.retentionD7)} sub={u.retentionD7 ? `${u.retentionD7.back} / ${u.retentionD7.base} 个账号在首访后 1–7 天有请求` : '暂无完整观察样本'} />
       </div>
       <div className="grid sm:grid-cols-2 gap-3">
-        <Bars title="每天新增用户" data={u.daily} field="newUsers" />
-        <Bars title="每天活跃用户" data={u.daily} field="active" />
+        <Bars title="每天首次出现的账号" data={u.daily} field="newUsers" />
+        <Bars title="每天有活动的账号" data={u.daily} field="active" />
       </div>
+      <p className="text-[11px] text-slate-400 leading-5">账号活动包括后台请求、账单、模型和市场记录。再访问只看首次后台请求之后的完整自然日，排除首日记录已清理的账号。{u.trackedSince != null && `最早访问登记于 ${new Date(u.trackedSince).toLocaleDateString('zh-CN', { timeZone: 'Asia/Shanghai' })}。`}</p>
       <UserList internal={internal} />
       <Visitors days={days} />
       <Questions internal={internal} />
-      <p className="text-[11px] text-slate-500 leading-5">口径：登录服务不存用户表，「用户」是用邮箱验证码登录后访问过后台的人。逐日活跃从 {u.trackedSince ? new Date(u.trackedSince).toLocaleDateString() : '这一版上线'} 开始记录；更早的用户由充值、模型调用、服务广场记录补上（只知道他们哪天用过，留存只按逐日记录的人算）。网站访客（含没注册的）看上面 Umami 那一块。</p>
     </div>;
   }
 

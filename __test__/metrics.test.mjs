@@ -50,9 +50,52 @@ test('metrics: users from every source, internal / test accounts excluded by def
   assert.equal(m.users.usedAI, 2); assert.equal(m.users.market, 3);
   assert.equal(m.users.new7, 2, 'b (3 days) and c (6 days)');
   assert.equal(m.users.mau, 4 - 1, 'd 40 days ago is not monthly active');
-  assert.equal(m.users.dau >= 1, true);
+  assert.equal(m.users.dau, 0, 'no activity today after excluding internal accounts');
   const full = computeMetrics(raw, { internal: new Set(['boss@hiexplore.com']), includeInternal: true, now: NOW });
   assert.equal(full.users.total, 6); assert.equal(full.money.paidCents, 1000 + 3000 + 1000 + 9999);
+});
+
+test('metrics: activity and new accounts use the same Beijing calendar dates as the daily chart', () => {
+  const midnight = Date.parse('2026-01-01T00:00:00+08:00');
+  const users = Object.fromEntries([0, 1, 6, 7, 29, 30].map(age => {
+    const first = midnight - age * DAY + (age % 2 ? DAY - 1 : 0);
+    return [`account-${age}`, { first, last: first, days: [cnDay(first)] }];
+  }));
+  const u = computeMetrics({ users }, { now: midnight }).users;
+  assert.deepEqual([u.dau, u.wau, u.mau], [1, 3, 5]);
+  assert.deepEqual([u.new7, u.new30], [3, 5]);
+  assert.deepEqual(u.daily.at(-1), { day: '2026-01-01', newUsers: 1, active: 1 });
+});
+
+test('metrics: only fully elapsed return dates count, with D1 and D1–7 inclusive', () => {
+  const first = Date.parse('2026-01-01T23:59:59+08:00');
+  const registered = gap => {
+    const last = first + (gap - 1) * DAY + 1000;
+    return { first, last, days: [cnDay(first), cnDay(last)] };
+  };
+  const one = { users: { next: registered(1) } };
+  assert.equal(computeMetrics(one, { now: first + DAY }).users.retentionD1, null);
+  assert.deepEqual(computeMetrics(one, { now: first + DAY + 1000 }).users.retentionD1, { base: 1, back: 1 });
+  assert.equal(computeMetrics(one, { now: first + 7 * DAY }).users.retentionD7, null);
+  const users = { next: registered(1), second: registered(2), seventh: registered(7), eighth: registered(8) };
+  const u = computeMetrics({ users }, { now: first + 9 * DAY }).users;
+  assert.deepEqual(u.retentionD1, { base: 4, back: 1 });
+  assert.deepEqual(u.retentionD7, { base: 4, back: 3 });
+});
+
+test('metrics: only registry dates establish the return cohort and its visits', () => {
+  const first = NOW - 14 * DAY;
+  const users = { account: { first, last: first, days: [cnDay(first)] } };
+  const billing = { orders: [{ owner: 'account', createdAt: first - DAY, status: 'pending' }] };
+  const market = { demands: [{ owner: 'account', createdAt: first + DAY }] };
+  const u = computeMetrics({ users, billing, market }, { now: NOW }).users;
+  assert.equal(u.trackedSince, first);
+  assert.deepEqual(u.retentionD1, { base: 1, back: 0 });
+  assert.deepEqual(u.retentionD7, { base: 1, back: 0 });
+  const pruned = { first: NOW - 130 * DAY, last: NOW, days: [cnDay(NOW)] };
+  const partial = computeMetrics({ users: { pruned } }, { now: NOW }).users;
+  assert.equal(partial.retentionD1, null);
+  assert.equal(partial.retentionD7, null);
 });
 
 test('metrics: only paid orders count as revenue; market GMV excludes cancelled / unconfirmed', () => {

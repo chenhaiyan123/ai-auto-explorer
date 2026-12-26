@@ -4,8 +4,7 @@ import { createHash } from 'node:crypto';
  * 运营数据（给自己和投资人看的真实数字）。
  *
  * 只读、只统计已经发生的事，不估算、不补数：
- * - 用户：登录服务不存用户表，所以「用户」= 用邮箱登录后真正访问过后台的人（从这一版开始逐日记录），
- *   再用钱包、模型调用、服务广场里出现过的账号把以前的补上（补上的只有「首次出现」，没有逐日活跃）。
+ * - 账号活动来自后台请求、账单、模型和服务广场。回访只看逐日请求登记，可能包含轮询和 Agent。
  * - 钱：只算真实支付成功的充值订单（status=paid）、真实发生的钱包流水、服务广场里真实创建的订单。
  * - 内部账号（管理员、METRICS_EXCLUDE 里列的、测试域名）默认剔除，可以切换成「包含内部账号」看全量。
  */
@@ -18,7 +17,7 @@ const KEEP_DAYS = 120;
 
 export class UserRegistry {
   constructor(storage) { this.storage = storage; this.pending = new Map(); this.queue = Promise.resolve(); }
-  /** 记一次「这个人今天来过」（只进内存，定期落盘） */
+  /** 记录账号发起请求的日期（只进内存，定期落盘） */
   seen(owner, kind = 'visit', at = Date.now()) {
     if (typeof owner !== 'string' || !owner || owner.startsWith('anonymous:')) return;
     const p = this.pending.get(owner) || { first: at, last: at, days: new Set(), kinds: new Set() };
@@ -59,15 +58,20 @@ export function computeMetrics(raw, { internal = new Set(), includeInternal = fa
   const market = raw.market || { services: [], orders: [], demands: [] };
 
   // ===== 用户 =====
-  const people = new Map(); // owner -> { first, last, days:Set, tracked }
-  const touch = (owner, at, tracked = false, dayList) => {
+  const people = new Map(); // owner -> { first, days:Set }
+  const touch = (owner, at, dayList) => {
     if (!keep(owner) || !Number.isFinite(at)) return;
-    const p = people.get(owner) || { first: at, last: at, days: new Set(), tracked: false };
-    p.first = Math.min(p.first, at); p.last = Math.max(p.last, at); p.tracked ||= tracked;
+    const p = people.get(owner) || { first: at, days: new Set() };
+    p.first = Math.min(p.first, at);
     for (const d of dayList || [cnDay(at)]) p.days.add(d);
     people.set(owner, p);
   };
-  for (const [owner, u] of Object.entries(raw.users || {})) touch(owner, u.first, true, u.days), touch(owner, u.last, true, []);
+  const tracked = [];
+  for (const [owner, u] of Object.entries(raw.users || {})) {
+    if (!keep(owner) || !Number.isFinite(u.first)) continue;
+    touch(owner, u.first, u.days);
+    tracked.push(u);
+  }
   for (const o of billing.orders || []) touch(o.owner, o.createdAt);
   // 体验金是管理员发的，收到不代表这个人来过，不算活跃
   for (const t of billing.walletTx || []) if (t.type !== 'grant' && t.type !== 'grantback') touch(t.owner, t.at);
@@ -76,20 +80,35 @@ export function computeMetrics(raw, { internal = new Set(), includeInternal = fa
   for (const d of market.demands || []) touch(d.owner, d.createdAt);
   for (const o of market.orders || []) { touch(o.buyer, o.createdAt); touch(o.seller, o.createdAt); }
 
-  const since = d => now - d * DAY;
-  const activeIn = d => [...people.values()].filter(p => [...p.days].some(x => x >= cnDay(since(d)))).length;
+  // 日、周、月和趋势图都含今天，按北京时间自然日截断。
+  const today = cnDay(now);
+  const windowCounts = n => {
+    const start = cnDay(now - (n - 1) * DAY);
+    const inWindow = day => day >= start && day <= today;
+    let active = 0, added = 0;
+    for (const p of people.values()) {
+      if (inWindow(cnDay(p.first))) added++;
+      if ([...p.days].some(inWindow)) active++;
+    }
+    return { active, added };
+  };
+  const week = windowCounts(7), month = windowCounts(30);
   const usedAI = new Set((shared.calls || []).filter(c => keep(c.owner) && c.status !== 'failed').map(c => c.owner));
   const paidOrders = (billing.orders || []).filter(o => o.status === 'paid' && o.sku !== 'deposit' && keep(o.owner));
   const payers = new Map();
   for (const o of paidOrders) payers.set(o.owner, (payers.get(o.owner) || 0) + 1);
   const marketUsers = new Set([...(market.services || []).map(s => s.owner), ...(market.demands || []).map(d => d.owner), ...(market.orders || []).flatMap(o => [o.buyer, o.seller])].filter(keep));
-  // 次日 / 7 日留存：只看有逐日记录的人（从这一版开始才有）
-  const tracked = [...people.values()].filter(p => p.tracked);
-  const cohort = (gap) => {
-    const eligible = tracked.filter(p => p.first <= now - gap * DAY);
-    if (!eligible.length) return null;
-    const back = eligible.filter(p => [...p.days].some(d => d > cnDay(p.first) && d <= cnDay(p.first + gap * DAY + DAY)));
-    return { base: eligible.length, back: back.length };
+  // 只看登记首日之后完整的 1 / 7 个自然日。排除首日已被滚动裁剪的记录。
+  // 订单、后台任务等可以产生业务记录，不能用来补齐访问日期。
+  const cohort = gap => {
+    let base = 0, back = 0;
+    for (const u of tracked) {
+      const start = cnDay(u.first), end = cnDay(u.first + gap * DAY);
+      if (end >= today || !u.days?.includes(start)) continue;
+      base++;
+      if (u.days.some(d => d > start && d <= end)) back++;
+    }
+    return base ? { base, back } : null;
   };
 
   const series = (fn) => {
@@ -99,9 +118,8 @@ export function computeMetrics(raw, { internal = new Set(), includeInternal = fa
   };
   const users = {
     total: people.size,
-    new7: [...people.values()].filter(p => p.first >= since(7)).length,
-    new30: [...people.values()].filter(p => p.first >= since(30)).length,
-    dau: activeIn(1), wau: activeIn(7), mau: activeIn(30),
+    new7: week.added, new30: month.added,
+    dau: windowCounts(1).active, wau: week.active, mau: month.active,
     usedAI: usedAI.size,
     market: marketUsers.size,
     payers: payers.size,
