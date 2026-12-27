@@ -63,7 +63,7 @@ import { reportAsk, digestAsk } from './services/agentFeed';
 import DigestPanel from './components/DigestPanel';
 import RealityPanel from './components/RealityPanel';
 import { platformRequest, pageUrl, buildActionMessages, parseAction, actionCost, shouldIngest, buildIngestMessages, parseIngest, addCheck, patchCheck, type RealityAction, type RealityCheck, type RealityKind, type PlatformCatalog } from './services/realityActions';
-import { collectDigest, digestDue, lastDigestAt, fallbackDigest, buildDigestMessages, parseDigest, digestSections, addDigest } from './services/digest';
+import { collectDigest, digestDue, digestStillCurrent, lastDigestAt, fallbackDigest, buildDigestMessages, parseDigest, digestSections, addDigest } from './services/digest';
 import type { Autonomy, AutoLogEntry } from './types';
 import type { SharedCatalog } from './services/sharedModelsClient';
 import QuestionEvaluator from './components/QuestionEvaluator';
@@ -2755,7 +2755,7 @@ ${plan.lead.duty}
       trackEvent('autonomy_report', { entries: entries.length });
     } finally { reportBusyRef.current = false; }
   }, [pushFeedItem, patchAutonomy]);
-  // ===== 成果播报：定期告诉用户做成了什么、心得、闭环、他自己的成长 =====
+  // ===== 成果播报：项目记录提供进展和验证结果，模型只补充下一步建议 =====
   const [digestBusy, setDigestBusy] = useState(false);
   const digestBusyRef = useRef(false);
   const giveDigest = useCallback(async (pid: string, force = false) => {
@@ -2766,16 +2766,19 @@ ${plan.lead.duty}
     if (!force && proj.autonomy?.lastReportAt && Date.now() - proj.autonomy.lastReportAt < 10 * 60_000 && proj.autonomy.lastReportAt > proj.autonomy.grantedAt) return;
     digestBusyRef.current = true; setDigestBusy(true);
     try {
+      const epoch = workspaceEpochRef.current;
       const since = lastDigestAt(proj);
       const facts = collectDigest(proj, since);
       let d = fallbackDigest(facts, since);
       if (facts.tasks.length || facts.loops.length) {
         try {
-          const resp = await meterFor(pid, () => callLLM(buildDigestMessages(proj, facts, since) as any, { jsonMode: true, maxTokens: 1200, timeoutMs: 90000, task: 'simple' }));
-          d = parseDigest(resp.content, since) || d;
+          const resp = await meterFor(pid, () => callLLM(buildDigestMessages(proj, facts, since) as any, { jsonMode: true, maxTokens: 256, timeoutMs: 90000, task: 'simple' }));
+          d = parseDigest(resp.content, d) || d;
         } catch (e) { console.warn('[digest] 播报没写成，按记录直接播报', e); }
-      } else if (!force) return;
-      if (!d.tasks.length && !d.loops.length && !d.growth.length) d = { ...d, headline: '这段时间没有新进展', tasks: ['还没有做完的事'] };
+        // 生成期间用户可能撤回了事实、切换了工作区或同步了更新的播报。
+        const current = projectsRef.current.find(p => p.id === pid);
+        if (epoch !== workspaceEpochRef.current || !digestStillCurrent(proj, current, facts, since)) return;
+      }
       projectsRef.current = projectsRef.current.map(p => (p.id === pid ? { ...p, digests: addDigest(p.digests, d) } : p));
       setProjects(prev => prev.map(p => (p.id === pid ? { ...p, digests: addDigest(p.digests, d) } : p)));
       pushFeedItem(digestAsk(d, digestSections(d)), pid);

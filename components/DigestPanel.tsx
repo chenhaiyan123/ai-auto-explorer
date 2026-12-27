@@ -4,7 +4,7 @@ import { digestSections } from '../services/digest';
 
 /**
  * 项目总览最上面：最近一次成果播报 + 以前的播报。
- * 用户不看过程，只看「做成了什么、学到了什么、闭了哪些环、自己有没有成长」。
+ * 将验证结果与尚未核实的任务进展分开展示。
  */
 const day = (at: number) => new Date(at).toLocaleDateString();
 
@@ -30,7 +30,7 @@ const DigestPanel: React.FC<{ digests?: Digest[]; busy?: boolean; onNow: () => v
         {latest && <span className="text-[11px] text-slate-500">{day(latest.since)} – {day(latest.at)}</span>}
         <button onClick={onNow} disabled={busy} className="ml-auto text-[12px] px-2 py-1 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 disabled:opacity-40">{busy ? '正在整理…' : '现在播报一次'}</button>
       </div>
-      {latest ? <Card d={latest} /> : <p className="text-[12px] text-slate-400 leading-5">还没有播报。有了新进展后，我会定期（至少隔一天）告诉你：做了什么、有什么心得、哪些事被现实验证了，以及你自己往前走了哪一步。</p>}
+      {latest ? <Card d={latest} /> : <p className="text-[12px] text-slate-400 leading-5">有新进展时，我会把验证结果和任务进展分开汇报。自动播报至少间隔一天。</p>}
       {digests.length > 1 && (
         <div>
           <button onClick={() => setShowOld(v => !v)} className="text-[12px] text-slate-400 hover:text-slate-200">{showOld ? '收起以前的播报' : `以前的播报（${digests.length - 1}）`}</button>
