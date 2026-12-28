@@ -34,6 +34,10 @@ export default function LandingHero({ onTrial, onLogin, onMarket }: { onTrial?: 
           <button onClick={onMarket} className="px-4 py-3 text-[14px] text-sky-300 hover:text-sky-200">{ui('逛逛服务广场 →', 'Browse the marketplace →')}</button>
         </div>
 
+        {onTrial && <p className="mt-3 text-center text-xs leading-5 text-slate-400">
+          {ui('免注册项目保存在这个浏览器里。下次请用同一浏览器打开。', 'Guest projects are saved in this browser. Return here to continue.')}
+        </p>}
+
         <ol className="mt-10 flex flex-wrap justify-center gap-x-1 gap-y-2 text-[12px] sm:text-[13px]" aria-label={ui('怎么运作', 'How it works')}>
           {FLOW.map((f, i) => (
             <li key={i} className="flex items-center gap-1">

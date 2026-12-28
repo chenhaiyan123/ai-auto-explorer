@@ -1,27 +1,30 @@
 import { WAKE_API } from './wakeClient';
 import { getDeviceId } from './llmProvider';
 
-/**
- * 把每个项目的问题记到后台（运营看「大家在研究什么」）。登录用户带上令牌，免注册体验用户只带设备编号。
- * 每个项目、每个问题只报一次（本机记住报过的）；失败了下次打开再报，不影响使用。
- */
-const KEY = 'hx-question-logged';
-const read = (): Record<string, string> => { try { return JSON.parse(localStorage.getItem(KEY) || '{}'); } catch { return {}; } };
-let busy = false;
+export type ShareTarget = { projectId: string; username: string; email: string };
 
-export async function logQuestions(projects: { id: string; name: string; metaProblem?: string }[]) {
-  if (!WAKE_API || busy) return;
-  const done = read();
-  const todo = projects.map(p => ({ id: p.id, q: (p.metaProblem || p.name || '').trim() })).filter(p => p.q.length >= 4 && p.q !== '新项目' && done[p.id] !== p.q).slice(0, 10);
-  if (!todo.length) return;
-  busy = true;
+// Only the separately confirmed text is sent. Never accept a project, scan the workspace or queue retries.
+export async function shareQuestion(target: ShareTarget, text: string): Promise<boolean> {
+  const question = text.trim().replace(/\s+/g, ' ');
+  if (!WAKE_API || !target.projectId || question.length < 4 || question.length > 300) return false;
   try {
-    let token = ''; try { token = localStorage.getItem('aae-auth-token') || ''; } catch { /* 隐私模式 */ }
-    for (const p of todo) {
-      const r = await fetch(`${WAKE_API}/questions/log`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Id': getDeviceId(), ...(token ? { Authorization: `Bearer ${token}` } : {}) }, body: JSON.stringify({ question: p.q, projectId: p.id }), signal: AbortSignal.timeout(10000) }).catch(() => null);
-      if (!r?.ok) break;
-      done[p.id] = p.q;
+    // A different tab may have switched accounts while the feedback dialog was open.
+    const user = JSON.parse(localStorage.getItem('exploration_auth_session') || 'null');
+    if (user?.username !== target.username || (user.email || '') !== target.email) return false;
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (target.email) {
+      const token = localStorage.getItem('aae-auth-token');
+      if (!token) return false;
+      headers.Authorization = `Bearer ${token}`;
+    } else {
+      const device = getDeviceId();
+      if (!device || device === 'nodev') return false;
+      headers['X-Device-Id'] = device;
     }
-    try { localStorage.setItem(KEY, JSON.stringify(done)); } catch { /* ignore */ }
-  } finally { busy = false; }
+    const r = await fetch(`${WAKE_API}/questions/log`, {
+      method: 'POST', headers, redirect: 'error', signal: AbortSignal.timeout(10000),
+      body: JSON.stringify({ share: 'manual-v1', projectId: target.projectId, question }),
+    });
+    return r.ok && (await r.json()).ok === true;
+  } catch { return false; }
 }

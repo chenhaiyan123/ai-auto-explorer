@@ -412,14 +412,26 @@ export async function createWakeServer(options = {}) {
       } catch (e) { send(e.status || 400, { error: e instanceof SyntaxError ? '格式错误' : e.message }); }
       return;
     }
-    // 记一下大家在研究什么（登录、免注册体验都记；体验用户只记设备编号的哈希）
+    // Older clients post whole workspaces automatically. Never store those payloads or
+    // downgrade an expired account session to a guest submission.
     if (req.method === 'POST' && url.pathname === '/questions/log') {
       try {
         const ip = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim() || req.socket.remoteAddress || '';
-        if (questions.limited(ip)) { send(429, { error: '太频繁了' }); return; }
+        if (questions.limited(`share:${ip}`)) { send(429, { error: '太频繁了' }); return; }
         const body = await readBody(req);
-        let owner = null; if (req.headers.authorization) { try { owner = await authenticate(req); } catch { /* 登录过期：当体验用户记 */ } }
-        send(200, await questions.add({ text: body.question, projectId: body.projectId, owner, device: String(req.headers['x-device-id'] || '').slice(0, 80) }));
+        if (body?.share !== 'manual-v1') { send(403, { error: '请在新版意见反馈中主动分享问题' }); return; }
+        if (typeof body.question !== 'string' || body.question.length > 300 || body.question.trim().replace(/\s+/g, ' ').length < 4 ||
+            typeof body.projectId !== 'string' || !body.projectId.trim() || body.projectId.length > 160) {
+          send(400, { error: '请指定项目并填写 4 到 300 字的问题' }); return;
+        }
+        let owner = null;
+        const device = String(req.headers['x-device-id'] || '').trim();
+        if (req.headers.authorization) {
+          try { owner = await authenticate(req); } catch { send(401, { error: '请重新登录后分享' }); return; }
+        } else if (!device || device === 'nodev' || device.length > 80) {
+          send(400, { error: '无法确认体验设备' }); return;
+        }
+        send(200, await questions.add({ text: body.question, projectId: body.projectId, owner, device, manual: true }));
       } catch (e) { send(400, { error: e instanceof SyntaxError ? '格式错误' : e.message }); }
       return;
     }

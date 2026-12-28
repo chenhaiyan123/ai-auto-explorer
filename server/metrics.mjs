@@ -205,12 +205,13 @@ export function listUsers(raw, { internal = new Set(), includeInternal = false }
   for (const x of [...(mk.services || []).map(v => [v.owner, v.createdAt || v.updatedAt]), ...(mk.demands || []).map(d => [d.owner, d.createdAt]), ...(mk.orders || []).flatMap(o => [[o.buyer, o.createdAt], [o.seller, o.createdAt]])]) { const r = seen(x[0], x[1]); if (r) r.market++; }
   const guests = new Map();
   for (const q of raw.questions || []) {
+    const entry = { q: q.q, at: q.updatedAt || q.at, manual: q.manual === true };
     if (q.guest || String(q.who).startsWith('guest:')) {
       const g = guests.get(q.who) || { owner: q.who, guest: true, first: q.at, last: q.at, questions: [] };
-      g.first = Math.min(g.first, q.at); g.last = Math.max(g.last, q.updatedAt || q.at); g.questions.push({ q: q.q, at: q.at }); guests.set(q.who, g);
+      g.first = Math.min(g.first, q.at); g.last = Math.max(g.last, q.updatedAt || q.at); g.questions.push(entry); guests.set(q.who, g);
       continue;
     }
-    const r = seen(q.who, q.at); if (r) { seen(q.who, q.updatedAt || q.at); r.questions.push({ q: q.q, at: q.at }); }
+    const r = seen(q.who, q.at); if (r) { seen(q.who, q.updatedAt || q.at); r.questions.push(entry); }
   }
   const kindOf = o => /@wx\.hiexplore\.com$/i.test(o) ? 'wechat' : /@phone\.hiexplore\.com$/i.test(o) ? 'phone' : 'email';
   const people = [...rows.values()].filter(r => r.first !== Infinity || r.grantCents).map(r => ({
@@ -231,7 +232,7 @@ export const mask = owner => {
 };
 
 /**
- * 大家在研究什么：每个项目的问题（登录用户和免注册体验用户都记），给运营看、找方向用。
+ * 用户主动分享的问题。早期记录没有 manual 标记，不视为主动分享。
  * 只存问题原文（≤300 字）、时间、谁（登录用户存邮箱，体验用户只存设备编号的哈希），不存笔记正文。
  */
 const QUESTIONS = createHash('sha256').update('hiexplore-question-log-v1').digest('hex');
@@ -244,7 +245,8 @@ export class QuestionLog {
     if (!h || now - h.start > 3600000) { this.hits.set(ip, { start: now, n: 1 }); if (this.hits.size > 5000) this.hits.clear(); return false; }
     return ++h.n > 60;
   }
-  async add({ text, projectId, owner, device, at = Date.now() }) {
+  async add({ text, projectId, owner, device, manual, at = Date.now() }) {
+    if (manual !== true) return { ok: false };
     const q = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 300);
     if (q.length < 4 || q === '新项目') return { ok: false };
     const who = owner || `guest:${createHash('sha256').update(String(device || 'nodev')).digest('hex').slice(0, 12)}`;
@@ -253,8 +255,8 @@ export class QuestionLog {
       const s = (await this.storage.credentials(QUESTIONS)) || { version: 1, items: [] };
       const items = s.items || [];
       const same = items.findIndex(x => x.pid === pid);
-      const rec = { q, who, guest: !owner, pid, at: same >= 0 ? items[same].at : at, updatedAt: at };
-      if (same >= 0) { if (items[same].q === q) return; items[same] = rec; } else items.push(rec);
+      const rec = { q, who, guest: !owner, pid, manual: true, at: same >= 0 ? items[same].at : at, updatedAt: at };
+      if (same >= 0) { if (items[same].manual === true && items[same].q === q) return; items[same] = rec; } else items.push(rec);
       await this.storage.credentials(QUESTIONS, { version: 1, items: items.slice(-Q_MAX) });
     });
     await this.queue;
@@ -268,7 +270,7 @@ export class QuestionLog {
     return {
       total: items.length, people: new Set(items.map(x => x.who)).size, guests: items.filter(x => x.guest).length,
       firstAt: items.length ? Math.min(...items.map(x => x.at)) : null,
-      items: items.slice().sort((a, b) => b.at - a.at).slice(0, Math.min(1000, limit)).map(x => ({ q: x.q, at: x.at, who: x.guest ? '体验用户' : mask(x.who), guest: x.guest })),
+      items: items.slice().sort((a, b) => (b.updatedAt || b.at) - (a.updatedAt || a.at)).slice(0, Math.min(1000, limit)).map(x => ({ q: x.q, at: x.updatedAt || x.at, manual: x.manual === true, who: x.guest ? '体验用户' : mask(x.who), guest: x.guest })),
     };
   }
 }

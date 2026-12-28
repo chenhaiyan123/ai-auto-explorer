@@ -94,7 +94,7 @@ const Visitors: React.FC<{ days: number }> = ({ days }) => {
 };
 
 /** 用户列表：每个人一行（邮箱 / 微信 / 手机号），点开看他问过的问题。只有管理员能看到；给别人看时可以打码 */
-type UserRow = { owner: string; kind: 'email' | 'wechat' | 'phone' | 'guest'; name: string; first: number | null; last: number | null; activeDays?: number; aiCalls?: number; paidCents?: number; paidOrders?: number; grantCents?: number; walletCents?: number | null; market?: number; questions: { q: string; at: number }[] };
+type UserRow = { owner: string; kind: 'email' | 'wechat' | 'phone' | 'guest'; name: string; first: number | null; last: number | null; activeDays?: number; aiCalls?: number; paidCents?: number; paidOrders?: number; grantCents?: number; walletCents?: number | null; market?: number; questions: { q: string; at: number; manual?: boolean }[] };
 const KIND: Record<string, string> = { email: '邮箱', wechat: '微信', phone: '手机', guest: '免注册' };
 const maskEmail = (e: string) => { const [n, h] = e.split('@'); return h ? `${n.slice(0, 1)}***@${h}` : e; };
 const UserList: React.FC<{ internal: boolean }> = ({ internal }) => {
@@ -110,7 +110,7 @@ const UserList: React.FC<{ internal: boolean }> = ({ internal }) => {
   const label = (r: UserRow) => r.kind === 'email' ? (masked ? maskEmail(r.owner) : r.owner) : r.kind === 'guest' ? r.name : `${r.name || (r.kind === 'wechat' ? '微信用户' : '手机用户')}${masked ? '' : ` · ${r.owner}`}`;
   const list = (d ? [...d.people, ...(showGuests ? d.guestRows : [])] : []).filter(r => !q.trim() || `${r.owner} ${r.name} ${r.questions.map(x => x.q).join(' ')}`.toLowerCase().includes(q.trim().toLowerCase()));
   const csv = () => {
-    const rows = [['用户', '方式', '首次', '最近', '后台访问天数', 'AI 调用', '付费(元)', '体验金(元)', '钱包(元)', '问题']].concat(list.map(r => [label(r), KIND[r.kind], day(r.first), day(r.last), String(r.activeDays ?? ''), String(r.aiCalls ?? ''), r.paidCents != null ? (r.paidCents / 100).toFixed(2) : '', r.grantCents ? (r.grantCents / 100).toFixed(2) : '', r.walletCents != null ? (r.walletCents / 100).toFixed(2) : '', r.questions.map(x => x.q).join(' | ')]));
+    const rows = [['用户', '方式', '首次', '最近', '后台访问天数', 'AI 调用', '付费(元)', '体验金(元)', '钱包(元)', '问题']].concat(list.map(r => [label(r), KIND[r.kind], day(r.first), day(r.last), String(r.activeDays ?? ''), String(r.aiCalls ?? ''), r.paidCents != null ? (r.paidCents / 100).toFixed(2) : '', r.grantCents ? (r.grantCents / 100).toFixed(2) : '', r.walletCents != null ? (r.walletCents / 100).toFixed(2) : '', masked ? '' : r.questions.map(x => (x.manual ? '主动分享 · ' : '旧版记录 · ') + x.q).join(' | ')]));
     const blob = new Blob(['﻿' + rows.map(r => r.map(c => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `hiexplore-users-${new Date().toISOString().slice(0, 10)}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
   };
@@ -136,10 +136,10 @@ const UserList: React.FC<{ internal: boolean }> = ({ internal }) => {
               <td className="px-3 py-1.5 text-slate-400 tabular-nums">{r.aiCalls ?? '—'}</td>
               <td className="px-3 py-1.5 tabular-nums">{r.paidCents ? <span className="text-emerald-300">{yuan(r.paidCents)}</span> : <span className="text-slate-600">—</span>}</td>
               <td className="px-3 py-1.5 text-slate-400 tabular-nums whitespace-nowrap">{r.walletCents != null ? yuan(r.walletCents) : '—'}{r.grantCents ? <span className="block text-[10px] text-purple-300">含体验金 {yuan(r.grantCents)}</span> : null}</td>
-              <td className="px-3 py-1.5 text-slate-300">{r.questions.length ? <span>{r.questions.length} 个 <span className="text-slate-500">▸ {r.questions[0].q.slice(0, 18)}{r.questions[0].q.length > 18 ? '…' : ''}</span></span> : <span className="text-slate-600">—</span>}</td>
+              <td className="px-3 py-1.5 text-slate-300">{r.questions.length ? <span>{r.questions.length} 个 <span className="text-slate-500">▸ {masked ? '已隐藏' : r.questions[0].q.slice(0, 18) + (r.questions[0].q.length > 18 ? '…' : '')}</span></span> : <span className="text-slate-600">—</span>}</td>
             </tr>
             {open === r.owner && <tr className="bg-slate-900/60"><td colSpan={8} className="px-4 py-2">
-              {r.questions.length ? <ul className="space-y-1">{r.questions.map((x, i) => <li key={i} className="flex gap-3"><span className="text-slate-500 tabular-nums shrink-0">{new Date(x.at).toLocaleDateString()}</span><span className="text-slate-200">{x.q}</span></li>)}</ul> : <p className="text-slate-500">这个人还没留下问题记录（问题从 11 月初开始记录）。</p>}
+              {r.questions.length ? <ul className="space-y-1">{r.questions.map((x, i) => <li key={i} className="flex gap-3"><span className="text-slate-500 tabular-nums shrink-0">{new Date(x.at).toLocaleDateString()}</span><span className="text-slate-400">{x.manual ? '主动分享' : '旧版记录'}</span><span className="text-slate-200">{masked ? '已隐藏' : x.q}</span></li>)}</ul> : <p className="text-slate-500">没有可显示的问题记录，无法据此判断是否建过项目。</p>}
             </td></tr>}
           </React.Fragment>)}</tbody>
         </table>
@@ -149,23 +149,24 @@ const UserList: React.FC<{ internal: boolean }> = ({ internal }) => {
   );
 };
 
-/** 大家在研究什么：每个项目的问题（含免注册体验用户），最新的在前 */
+/** 区分用户主动分享与旧版自动记录。 */
 const Questions: React.FC<{ internal: boolean }> = ({ internal }) => {
-  const [d, setD] = useState<{ total: number; people: number; guests: number; firstAt: number | null; items: { q: string; at: number; who: string; guest: boolean }[] } | null>(null);
+  const [d, setD] = useState<{ total: number; people: number; guests: number; firstAt: number | null; items: { q: string; at: number; who: string; guest: boolean; manual?: boolean }[] } | null>(null);
   const [err, setErr] = useState('');
   const [n, setN] = useState(30);
   useEffect(() => { sharedRequest<any>(`/admin/questions?limit=500${internal ? '&internal=1' : ''}`).then(x => { setD(x); setErr(''); }).catch(e => setErr(e instanceof Error ? e.message : String(e))); }, [internal]);
   return (
     <section className="rounded-xl border border-slate-700">
       <div className="px-3 py-2 border-b border-slate-800 flex items-baseline gap-2 flex-wrap">
-        <span className="text-[13px] font-semibold text-slate-300">大家在研究什么</span>
+        <span className="text-[13px] font-semibold text-slate-300">问题分享与历史记录</span>
         {d && <span className="text-[11px] text-slate-500">{d.total} 个问题 · {d.people} 个账号或设备（免注册体验问题 {d.guests} 个）{d.firstAt ? ` · 从 ${new Date(d.firstAt).toLocaleDateString()} 开始记录` : ''}</span>}
+        <p className="w-full text-xs text-slate-400">新版只收录用户在「意见反馈」中单独分享的问题。旧版记录可能由系统自动提交。条数不能代表新建项目数或试用人数。</p>
       </div>
       {err ? <p className="px-3 py-3 text-[12px] text-amber-300">读不到：{err}</p>
         : !d ? <p className="px-3 py-3 text-[12px] text-slate-500">正在读取…</p>
-        : !d.items.length ? <p className="px-3 py-3 text-[12px] text-slate-500">还没有记录。用户新建项目（包括免注册体验）后，问题会出现在这里；老用户下次打开网站时，浏览器里已有的项目也会补报上来。</p>
+        : !d.items.length ? <p className="px-3 py-3 text-[12px] text-slate-500">还没有问题记录。</p>
         : <ul className="divide-y divide-slate-800/70 text-[12px]">{d.items.slice(0, n).map((x, i) => (
-            <li key={i} className="px-3 py-1.5 flex gap-2"><span className="text-slate-200 flex-1 min-w-0">{x.q}</span><span className={`shrink-0 ${x.guest ? 'text-emerald-400' : 'text-slate-500'}`}>{x.who}</span><span className="shrink-0 text-slate-500 tabular-nums">{new Date(x.at).toLocaleDateString()}</span></li>))}</ul>}
+            <li key={i} className="px-3 py-1.5 flex gap-2"><span className="text-slate-200 flex-1 min-w-0 break-words"><span className="mr-2 text-slate-400">{x.manual ? '主动分享' : '旧版记录'}</span>{x.q}</span><span className={`shrink-0 ${x.guest ? 'text-emerald-400' : 'text-slate-500'}`}>{x.who}</span><span className="shrink-0 text-slate-500 tabular-nums">{new Date(x.at).toLocaleDateString()}</span></li>))}</ul>}
       {d && d.items.length > n && <button onClick={() => setN(v => v + 50)} className="w-full py-2 text-[11px] text-slate-400 hover:text-slate-200 border-t border-slate-800">再看 {Math.min(50, d.items.length - n)} 个</button>}
     </section>
   );

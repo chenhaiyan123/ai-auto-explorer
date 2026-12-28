@@ -10,12 +10,14 @@ import { t as ui } from '../services/language';
  */
 
 import React, { useMemo, useState } from 'react';
+import { shareQuestion, type ShareTarget } from '../services/questionLog';
 import {
   FeedbackKind, collectContext, submitFeedback, FeedbackContext,
 } from '../services/feedbackService';
 
 interface FeedbackModalProps {
   onClose: () => void;
+  shareTarget?: ShareTarget;
   /** 由 App 传入的业务上下文：项目数、节点数、当前模型等 */
   extraContext?: FeedbackContext;
   /** 埋点回调 */
@@ -29,7 +31,43 @@ const KINDS: { key: FeedbackKind; icon: string; label: string; placeholder: stri
   { key: 'other', icon: '📝', label: '其他', placeholder: '随便说，好话坏话都想听。' },
 ];
 
-const FeedbackModal: React.FC<FeedbackModalProps> = ({ onClose, extraContext, onTrack }) => {
+// Keep this draft separate from feedback, diagnostics and the public GitHub fallback.
+const QuestionShare: React.FC<{ target: ShareTarget }> = ({ target }) => {
+  const [draft, setDraft] = useState('');
+  const [status, setStatus] = useState<'idle' | 'pending' | 'sent' | 'failed'>('idle');
+  const valid = draft.trim().replace(/\s+/g, ' ').length >= 4;
+  const pending = status === 'pending';
+  const send = async () => {
+    if (!valid || pending) return;
+    setStatus('pending');
+    setStatus(await shareQuestion(target, draft) ? 'sent' : 'failed');
+  };
+  return (
+    <details className="rounded-xl border border-slate-700 p-3 text-xs leading-5 text-slate-300">
+      <summary className="cursor-pointer">{ui('单独分享当前项目的问题（选填）', 'Share a question separately (optional)')}</summary>
+      {status === 'sent' ? <p role="status" className="mt-2 text-emerald-300">{ui('问题已分享。项目的后续修改不会自动发送。', 'Question shared. Future edits will stay out of this submission.')}</p> : <>
+        <p className="mt-2" id="share-question-note">
+          {target.email
+            ? ui('管理员会看到下方文字和你的账号。', 'Admins will see the text below and your account.')
+            : ui('管理员会看到下方文字，按设备编号的哈希值归类。', 'Admins will see the text below, grouped by a hash of your device ID.')}
+          {ui('请隐去身份和保密信息。同一项目再次分享会更新记录。', ' Omit personal and confidential details. Sharing again updates this project’s entry.')}
+        </p>
+        <textarea aria-label={ui('分享给管理员的问题', 'Question for admins')} aria-describedby="share-question-note"
+          value={draft} disabled={pending} maxLength={300} rows={3}
+          placeholder={ui('用 4 到 300 个字概括你想验证的问题', 'Describe what you want to test in 4–300 characters')}
+          onChange={e => { setDraft(e.target.value); setStatus('idle'); }}
+          className="mt-2 w-full rounded-lg border border-slate-600 bg-slate-800 p-3 text-sm text-white" />
+        {status === 'failed' && <p role="alert" className="text-amber-300">{ui('未能确认分享成功，请检查登录状态和网络。', 'Could not confirm sharing. Check your session and connection.')}</p>}
+        <button type="button" onClick={send} disabled={!valid || pending}
+          className="mt-2 rounded-lg bg-blue-600 px-3 py-2 font-bold text-white disabled:bg-slate-700 disabled:text-slate-400">
+          {pending ? ui('分享中…', 'Sharing…') : ui('把这段问题分享给管理员', 'Share this question with admins')}
+        </button>
+      </>}
+    </details>
+  );
+};
+
+const FeedbackModal: React.FC<FeedbackModalProps> = ({ onClose, extraContext, onTrack, shareTarget }) => {
   const [kind, setKind] = useState<FeedbackKind>('confused');
   const [text, setText] = useState('');
   const [contact, setContact] = useState('');
@@ -137,6 +175,7 @@ const FeedbackModal: React.FC<FeedbackModalProps> = ({ onClose, extraContext, on
             )}
           </div>
 
+          {shareTarget && <QuestionShare key={JSON.stringify(shareTarget)} target={shareTarget} />}
           {error && (
             <div className="bg-amber-950/40 border border-amber-800/60 rounded-xl p-3 text-[11px] text-amber-300 leading-6">
               {error}
@@ -158,7 +197,7 @@ const FeedbackModal: React.FC<FeedbackModalProps> = ({ onClose, extraContext, on
             disabled={tooShort || busy}
             className="flex-1 bg-blue-600 hover:bg-blue-500 disabled:bg-slate-800 disabled:text-slate-600 text-white font-bold py-3 rounded-xl text-sm transition-colors"
           >
-            {busy ? '提交中…' : tooShort ? '再多写几个字' : '发送'}
+            {busy ? '提交中…' : ui('发送意见反馈', 'Send feedback')}
           </button>
         </div>
       </div>

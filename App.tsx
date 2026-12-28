@@ -25,7 +25,6 @@ import { marketRequestAs } from './services/serviceMarket';
 import { money } from './services/serviceMarket';
 import { onModelUsage, meterFor, addModelSpend, reportModelUsage, setDefaultMeterProject } from './services/projectWallet';
 import { transferProject } from './services/billingClient';
-import { logQuestions } from './services/questionLog';
 import { paperNoteFor } from './services/papers';
 import { uploadAudio, STAT_INDICATORS } from './services/realityActions';
 import LandingHero from './components/LandingHero';
@@ -1095,8 +1094,6 @@ const App: React.FC = () => {
   useEffect(() => { feedProjectRef.current = currentProjectId; }, [currentProjectId]);
   // 项目钱包：每次模型调用都记到对应项目的账上（后台醒来看一眼的记到被叫醒的那个项目）
   useEffect(() => { setDefaultMeterProject(() => feedProjectRef.current || null); }, []);
-  // 大家在研究什么：项目的问题报给后台（每个问题只报一次；体验用户也报，登录页写明了）
-  useEffect(() => { if (!user) return; const t = setTimeout(() => void logQuestions(projectsRef.current), 8000); return () => clearTimeout(t); }, [user, projects.length, projects.map(p => p.metaProblem).join('|')]);
   useEffect(() => onModelUsage((u, pid) => {
     const id = pid || feedProjectRef.current;
     if (!id) return;
@@ -3810,28 +3807,6 @@ ${plan.lead.duty}
           </div>
         )}
 
-        {/*
-          免注册体验提到主按钮位置。原来它排在邮箱表单和「管理员入口」之后、
-          用的还是次级灰色样式——等于把转化率最高的入口藏在了最不显眼的地方。
-        */}
-        {!isLoginAsAdmin && !isOtpSent && !landingLogin && hasTrialBackend() && (
-          <div className="mb-5">
-            <button
-              onClick={() => { trackEvent('trial_start'); setUser(auth.loginAsGuest()); }}
-              className="w-full bg-blue-600 hover:bg-blue-500 text-white font-bold py-4 rounded-xl flex items-center justify-center gap-2 shadow-lg shadow-blue-600/20 transition-colors"
-            >{ui("🎁 免注册，直接开始")}</button>
-            <p className="text-center text-[11px] text-slate-500 mt-2.5 leading-5">{ui("不用填任何信息 · 笔记只存在你自己的浏览器里", "No sign-up · notes stay in your browser")}<br />{ui("你提的问题会匿名记录，用来改进产品", "Your questions are logged anonymously to improve the product")}</p>
-          </div>
-        )}
-
-        {!isLoginAsAdmin && !isOtpSent && !landingLogin && hasTrialBackend() && (
-          <div className="flex items-center gap-3 mb-5">
-            <div className="flex-1 h-px bg-slate-800" />
-            <span className="text-[11px] text-slate-600">{ui("或登录以长期保存")}</span>
-            <div className="flex-1 h-px bg-slate-800" />
-          </div>
-        )}
-
         {(!isLoginAsAdmin || hasAuthBackend()) ? (
           <div className="space-y-4">
             {isLoginAsAdmin && <p className="text-sm text-slate-400">{ui("使用管理员邮箱接收验证码。登录后由后台确认权限，可管理模型 Key、用户额度、统计和留言。")}</p>}
@@ -4315,7 +4290,12 @@ ${plan.lead.duty}
           onClose={() => { setAutonomyFor(null); if (autonomyFor.nodeId) pushFeedItem(feedStatus('准备好了。点「⚡ 自主运行」交给我，或者在步骤上点「▶」一步一步来'), ap.id); }}
           onEditCharter={() => { setAutonomyFor(null); patchFeed(f => pushFeed(closeAsks(f, 'charter', '已重新问'), charterAsk(ap.id, autonomyFor.nodeId)), ap.id); setRightChatOpen(true); }} />
       ); })()}
-      {showMetaModal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"><div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full p-8 shadow-2xl"><h2 className="text-2xl font-bold">{ui("新探索任务")}</h2><textarea value={metaInput} onChange={e => setMetaInput(e.target.value)} placeholder={ui("描述你想探索的问题...")} className="w-full bg-slate-800 border border-slate-700 rounded-xl p-5 mt-6 min-h-[100px] outline-none text-slate-200 resize-none" /><button disabled={!metaInput.trim()} onClick={() => { setShowMetaModal(false); setShowQVSModal(true); }} className="w-full mt-4 py-3 bg-gradient-to-r from-violet-600/20 to-blue-600/20 border border-violet-500/30 text-violet-300 rounded-xl font-bold text-sm hover:from-violet-600/30 hover:to-blue-600/30 transition-all disabled:opacity-40 flex items-center justify-center gap-2"><span>📊</span>{ui("先评估问题价值（推荐）")}</button><div className="flex gap-4 mt-4"><button onClick={() => setShowMetaModal(false)} className="flex-1 py-4 bg-slate-800 rounded-xl font-bold">{ui("取消")}</button><button disabled={isAnalyzingIntent || !metaInput.trim()} onClick={async () => { if (!metaInput.trim()) return; setIsAnalyzingIntent(true); try { const { analysis, needsConfirmation } = await analyzeIntentWithAutoConfirm(metaInput); if (needsConfirmation) { setPendingIntent({ input: metaInput, analysis }); setShowMetaModal(false); } else createProjectWithMode(metaInput, analysis.mode, analysis); } catch { createProjectWithMode(metaInput, 'research'); } finally { setIsAnalyzingIntent(false); } }} className="flex-[2] py-4 bg-blue-600 rounded-xl font-bold disabled:opacity-50">{isAnalyzingIntent ? ui("分析中...") : ui("直接开启探索")}</button></div></div></div>}
+      {showMetaModal && <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-sm p-4"><div className="bg-slate-900 border border-slate-800 rounded-2xl max-w-lg w-full max-h-[90dvh] overflow-y-auto p-6 sm:p-8 shadow-2xl"><h2 className="text-2xl font-bold">{ui("新探索任务")}</h2>
+        <textarea aria-describedby="new-question-note" value={metaInput} onChange={e => setMetaInput(e.target.value)} placeholder={ui("描述你想探索的问题...")} className="w-full bg-slate-800 border border-slate-700 rounded-xl p-5 mt-6 min-h-[100px] outline-none text-slate-200 resize-none" />
+        <p id="new-question-note" className="mt-2 text-xs leading-5 text-slate-400">
+          {ui('评估或开始探索时，AI 会处理你的问题。请先删去姓名、联系方式和保密内容。', 'AI will process your question when you evaluate it or start exploring. Remove names, contact details and confidential information first.')}
+        </p>
+        <button disabled={!metaInput.trim()} onClick={() => { setShowMetaModal(false); setShowQVSModal(true); }} className="w-full mt-4 py-3 bg-gradient-to-r from-violet-600/20 to-blue-600/20 border border-violet-500/30 text-violet-300 rounded-xl font-bold text-sm hover:from-violet-600/30 hover:to-blue-600/30 transition-all disabled:opacity-40 flex items-center justify-center gap-2"><span>📊</span>{ui("先评估问题价值（推荐）")}</button><div className="flex gap-4 mt-4"><button onClick={() => setShowMetaModal(false)} className="flex-1 py-4 bg-slate-800 rounded-xl font-bold">{ui("取消")}</button><button disabled={isAnalyzingIntent || !metaInput.trim()} onClick={async () => { if (!metaInput.trim()) return; setIsAnalyzingIntent(true); try { const { analysis, needsConfirmation } = await analyzeIntentWithAutoConfirm(metaInput); if (needsConfirmation) { setPendingIntent({ input: metaInput, analysis }); setShowMetaModal(false); } else createProjectWithMode(metaInput, analysis.mode, analysis); } catch { createProjectWithMode(metaInput, 'research'); } finally { setIsAnalyzingIntent(false); } }} className="flex-[2] py-4 bg-blue-600 rounded-xl font-bold disabled:opacity-50">{isAnalyzingIntent ? ui("分析中...") : ui("直接开启探索")}</button></div></div></div>}
 
       {/* 问题价值评估（QVS）模块 */}
       {showQVSModal && (
@@ -4355,6 +4335,9 @@ ${plan.lead.duty}
       {showFeedback && (
         <FeedbackModal
           onClose={() => setShowFeedback(false)}
+          shareTarget={WAKE_API && user && loadedOwner === user.username && currentProject ? {
+            projectId: currentProject.id, email: user.email || '', username: user.username,
+          } : undefined}
           onTrack={trackEvent}
           extraContext={{
             项目数: projects.length,

@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { computeMetrics, mask, cnDay, UserRegistry } from '../server/metrics.mjs';
+import { computeMetrics, mask, cnDay, UserRegistry, QuestionLog } from '../server/metrics.mjs';
 import { WakeStorage } from '../server/wake-storage.mjs';
 import { createWakeServer } from '../server/wake-server.mjs';
 
@@ -132,24 +132,54 @@ test('registry persists daily visits; /admin/metrics is admin-only and counts re
   assert.ok(reg['u1@qq.com'].days.length === 1 && reg['u1@qq.com'].kinds.includes('billing'));
 });
 
-test('大家在研究什么：体验用户和登录用户的问题都记下，同一个项目只记一条，管理员才能看', async t => {
+test('历史问题不当作主动分享，同一项目明确分享后才更新来源', async () => {
+  let state;
+  const log = new QuestionLog({ credentials: async (_, value) => value ? (state = value) : state });
+  const target = { text: '是否值得做实验', projectId: 'p', owner: 'a@example.test' };
+  assert.deepEqual(await log.add(target), { ok: false });
+  assert.equal(state, undefined);
+  await log.add({ ...target, manual: true, at: 10 });
+  delete state.items[0].manual; // simulate existing storage
+  assert.equal((await log.list({ includeInternal: true })).items[0].manual, false);
+  await log.add({ ...target, manual: true, at: 20 });
+  const d = await log.list({ includeInternal: true });
+  assert.equal(d.total, 1);
+  assert.equal(d.firstAt, 10);
+  assert.equal(d.items[0].at, 20);
+  assert.equal(d.items[0].manual, true);
+});
+
+test('问题记录只接受主动分享，同一项目只记一条，管理员才能看', async t => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'questions-'));
   const app = await createWakeServer({ env: { WAKE_DATA_DIR: dir, WAKE_MASTER_KEY: randomBytes(32).toString('base64'), WAKE_AUTH_API: 'https://auth.example.test', WAKE_HOST: '127.0.0.1', WAKE_ADMIN_IDENTITIES: 'boss@hiexplore.com' },
     fetch: async (url, opts) => Response.json({ email: opts.headers.Authorization.replace('Bearer ', '') }) });
   await new Promise(r => app.server.listen(0, '127.0.0.1', r));
   t.after(async () => { await app.close(); await fs.rm(dir, { recursive: true, force: true }); });
   const base = `http://127.0.0.1:${app.server.address().port}`;
-  const log = (q, pid, who, dev = 'dev-1') => fetch(`${base}/questions/log`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Device-Id': dev, ...(who ? { Authorization: `Bearer ${who}` } : {}) }, body: JSON.stringify({ question: q, projectId: pid }) }).then(r => r.status);
+  const log = (q, pid, who, dev = 'dev-1', share = 'manual-v1') => fetch(`${base}/questions/log`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'X-Device-Id': dev, ...(who ? { Authorization: `Bearer ${who}` } : {}) },
+    body: JSON.stringify({ question: q, projectId: pid, ...(share ? { share } : {}) }),
+  }).then(r => r.status);
+  for (const who of [null, 'reader@example.test']) {
+    assert.equal(await log('旧版自动发送的标题', 'old', who, 'dev-1', null), 403);
+    assert.equal(await log('没有主动分享的旧课题', 'old', who, 'dev-1', true), 403);
+  }
+  assert.equal(await log('过期的账号信息不能按访客保存', 'old', 'hxs_expired'), 401);
+  assert.equal(await log('未识别的访客身份', 'old', null, ''), 400);
+  assert.equal(await log('超'.repeat(301), 'old'), 400);
+  assert.equal(await log('未指定的项目', ''), 400);
   assert.equal(await log('怎么做一台太阳能无人机', 'p1'), 200);
   assert.equal(await log('怎么做一台太阳能无人机', 'p1'), 200);
   assert.equal(await log('怎么做一台高效的太阳能无人机', 'p1'), 200, '改了问题：更新同一条');
-  assert.equal(await log('新项目', 'p2'), 200);
-  assert.equal(await log('少儿编程怎么提高续费', 'p3', 'a@qq.com'), 200);
+  assert.equal(await log('新项目', 'p2'), 400);
+  assert.equal(await log('少儿编程怎么提高续费', 'p3', 'a@qq.com', ''), 200);
   assert.equal(await log('管理员自己的测试问题', 'p4', 'boss@hiexplore.com'), 200);
   const get = who => fetch(`${base}/admin/questions`, { headers: { Authorization: `Bearer ${who}` } }).then(async r => ({ status: r.status, body: await r.json() }));
   assert.equal((await get('a@qq.com')).status, 403);
   const d = (await get('boss@hiexplore.com')).body;
   assert.equal(d.total, 2, '「新项目」不算，管理员默认剔除'); assert.equal(d.guests, 1); assert.equal(d.people, 2);
+  assert.ok(d.items.every(x => x.manual === true));
   assert.ok(d.items.some(x => x.q === '怎么做一台高效的太阳能无人机' && x.who === '体验用户'));
   assert.ok(d.items.some(x => x.who === 'a***@qq.com'));
 });
@@ -168,6 +198,7 @@ test('用户列表：每个账号一行，带邮箱和问过的问题；体验�
   const a = r.people.find(p => p.owner === 'a@qq.com');
   assert.equal(a.aiCalls, 1); assert.equal(a.paidCents, 3000); assert.equal(a.walletCents, 3000); assert.equal(a.activeDays, 2);
   assert.deepEqual(a.questions.map(q => q.q), ['怎么提高续费率']);
+  assert.equal(a.questions[0].manual, false);
   assert.ok(!r.people.some(p => p.owner === 'boss@x.cn'), '内部账号剔除');
   const w = r.people.find(p => p.kind === 'wechat'); assert.equal(w.name, '小艾');
   assert.equal(r.people.find(p => p.owner === 'g@163.com').grantCents, 10000);
