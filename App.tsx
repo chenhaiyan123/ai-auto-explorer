@@ -8,7 +8,7 @@ import { billingRequest, BILLING_CHANGED, BILLING_API, BillingAccount } from './
 import AdminDashboard from './components/AdminDashboard';
 import { sharedRequest, SHARED_API } from './services/sharedModelsClient';
 import RouteMap from './components/RouteMap';
-import { assertBrowserResearchAllowed, pauseCloudProject, WAKE_API } from './services/wakeClient';
+import { assertBrowserResearchAllowed, pauseCloudProject, WAKE_API, type CloudWatchState } from './services/wakeClient';
 import { migrateProjectOverview, isOverviewNote, projectOverviewContext, overviewExportNodes } from './services/projectOverview';
 import { UserStats, KnowledgeCard, ResearchFinding } from './types';
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
@@ -3535,7 +3535,7 @@ ${plan.lead.duty}
   // 所有项目默认 watching；醒来看到的东西记进项目自己的关注日志，不刷对话框。
   const [wakingId, setWakingId] = useState<string | null>(null);
   /** 各项目云端长期关注的状态（来自项目总览里的云端面板）。开着云端的项目，浏览器里就不再自己醒，免得重复花钱 */
-  const [cloudWatch, setCloudWatch] = useState<Record<string, { enabled: boolean; nextCheckAt?: number; lastSummary?: string; lastAt?: number }>>({});
+  const [cloudWatch, setCloudWatch] = useState<Record<string, CloudWatchState>>({});
   // （必须在 cloudWatch 声明之后：之前写在前面，碰到待机项目就会读到未初始化的变量）
   const aliveProjectIds = projects.filter((p, i) => lifeOf(p, Date.now(), i).state === 'watching' || cloudWatch[p.id]?.enabled).map(p => p.id);
   // 点亮：每个项目的灯（活跃 / 休眠 / 待机）

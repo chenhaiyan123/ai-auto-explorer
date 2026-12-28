@@ -3,6 +3,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import assert from 'node:assert/strict';
 import ProblemHeartbeatPanel from '../components/ProblemHeartbeatPanel';
 import ResearchActivation from '../components/ResearchActivation';
+import ProjectPulse from '../components/ProjectPulse';
+import { defaultLife } from '../services/projectPulse';
 import { createAwakening } from '../services/awakening';
 import { recordJudgments } from '../services/problemHeartbeat';
 const context = { projectId: 'p', branchId: 'main', scopeId: 'root', question: '房间降温', background: '', agents: {}, facts: [{ id: 'f', claim: '实测温度数据', source: 'https://example.test', excerpt: 'data', scope: 'room', status: 'confirmed' }] };
@@ -10,6 +12,24 @@ const state = recordJudgments(createAwakening(context), [{ subject: '遮阳', af
 const html = renderToStaticMarkup(<ProblemHeartbeatPanel state={state} busy={false} act={async () => true} />);
 assert.match(html, /后台研究已暂停/); assert.match(html, /原判断/); assert.match(html, /实测温度数据/); assert.match(html, /待审核/);
 assert.ok(!html.includes('尚不发送邮件'));
-const activation = renderToStaticMarkup(<ResearchActivation busy={false} starterTokens={30000} mailReady={false} recipient="" onStart={async () => true} onAdvanced={() => {}} />);
+const activation = renderToStaticMarkup(<ResearchActivation open browserBusy busy={false} starterTokens={30000} mailReady={false} recipient="" onStart={async () => true} onAdvanced={() => {}} />);
 assert.match(activation, /让它替我持续关注/); assert.match(activation, /关闭电脑/);
+assert.match(activation, /正在读取模型/);
+assert.match(activation, /暂停浏览器研究/);
+assert.match(activation, /可能自动使用个人钱包/);
+assert.doesNotMatch(activation, /不自动扣款|设置并开启长期关注/);
+assert.equal(activation.match(/name="activation-source"/g)?.length, 2);
+assert.match(activation, /不自动联网检索/);
+assert.match(activation, /同时按关键词查论文/);
+const noop = () => {};
+const pulse = (keywordSearch: boolean, connected = true) => renderToStaticMarkup(
+  <ProjectPulse life={{...defaultLife(Date.now()), state: 'paused'}} cloud={{ enabled: true, connected, keywordSearch, nextCheckAt: 1, onSetup: noop }}
+    onWakeNow={noop} onCadence={noop} onToggle={noop} onToFact={noop} onDismiss={noop} />);
+assert.match(pulse(false), /未开启联网检索/);
+assert.doesNotMatch(pulse(false), /联网查论文|按关键词查论文|下次醒来|<select|💡 点亮/);
+assert.match(pulse(false), /已到检查时间/);
+assert.match(pulse(false), /本机看一眼（可能联网）/);
+assert.match(pulse(true), /按关键词查论文/);
+assert.match(pulse(true, false), /云端状态待确认/);
+assert.doesNotMatch(pulse(true, false), /按关键词查论文|已到检查时间/);
 console.log('Life UI: paused state is honest, activation entry is visible, evidence-backed changes remain provisional.');
